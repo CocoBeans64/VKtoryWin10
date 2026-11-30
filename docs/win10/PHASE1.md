@@ -95,6 +95,21 @@ sampler and a wave op (Vulkan SDK dxc) converts with `"status":"ok"` and `spirv-
 - **Done when:** a small test exe (as `umem-pe/umem-test.exe`) calls `OP_HELLO`, `OP_INIT`, `OP_COMMIT`,
   `OP_LOCATE` through the DLL.
 
+**Status (2026-11-30): done.**
+- `crates/victory-gpu/src/unixgate.rs` `load()` is the one loader for both callers (`umem.rs`, `vklive.rs`, whose
+  copies of the Wine loading code are gone). Under Wine (ntdll exports `wine_get_version`) nothing changes: the
+  .so through `MemoryWineLoadUnixLibByName` and ntdll's dispatcher. Natively, `VICTORY_UMEM_SO` names the DLL
+  (default `vkback_unix.dll` next to `victory.exe`), `LoadLibraryW` loads it, and `unixgate::in_process` is the
+  dispatcher: it bounds the code by the DLL's exported `vkback_entry_count` (a code past it returns
+  `STATUS_INVALID_PARAMETER`, as Wine does) and calls the table entry.
+- `vklive.rs` `send_window`: natively the HWND goes where the X window goes under Wine (`OP_LIVE_WINDOW` a0), for
+  `present/window.rs`.
+- Test `unixgate::tests::the_dll_answers_in_process` (ignored by default; `VICTORY_UMEM_SO=<dll> cargo test -p
+  victory-gpu --features diagnostics the_dll_answers_in_process -- --ignored`), passes: `OP_HELLO` answers with
+  this process's and this thread's ids (the call ran in process), a code past the table is refused, `OP_INIT`
+  fails and `OP_LAST_ERROR` names WP3 (umem has no Windows backend yet), a second load gives the same table.
+  `OP_COMMIT` / `OP_LOCATE` wait for WP3.
+
 ### WP3. umem on Windows (L)
 Same `umem::Memory` API, a Windows backend:
 - **Pools** (`create_pool` / `pool_view` / `unview` / `pool_release`): one pagefile-backed section per pool

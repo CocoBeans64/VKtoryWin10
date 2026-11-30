@@ -340,6 +340,11 @@ extern "C" fn last_error(args: *mut c_void) -> i32 {
     0
 }
 
+/// Entries in [`__wine_unix_call_funcs`], for the in-process loader on Windows (victory-gpu
+/// unixgate.rs `load_native`): Wine's loader needs no count, a native caller must bound the index.
+#[no_mangle]
+pub static vkback_entry_count: u32 = LIVE_OP_COUNT as u32;
+
 #[no_mangle]
 pub static __wine_unix_call_funcs: [Entry; LIVE_OP_COUNT] = [
     hello, create_bo, map_fd, close_fd, init, commit, commit_attr, view, unview, decommit, protect,

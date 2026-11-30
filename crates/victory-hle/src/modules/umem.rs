@@ -52,18 +52,6 @@ use codes::{
 
 const MIB: u64 = 1 << 20;
 
-#[link(name = "ntdll", kind = "raw-dylib")]
-unsafe extern "system" {
-    fn NtQueryVirtualMemory(process: *mut c_void, at: *const c_void, class: u32, out: *mut c_void, len: usize, returned: *mut usize) -> i32;
-}
-
-#[repr(C)]
-struct UnicodeString {
-    length: u16,
-    max: u16,
-    buffer: *const u16,
-}
-
 struct Client {
     dispatch: unsafe extern "system" fn(u64, u32, *mut c_void) -> i32,
     funcs: u64,
@@ -130,30 +118,21 @@ fn client() -> Option<&'static Client> {
 const TITLE_VRAM_MAX: u64 = 3584 * MIB;
 
 fn load() -> Option<Client> {
-    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
-    use windows_sys::Win32::System::Threading::GetCurrentProcess;
-    let so = std::env::var("VICTORY_UMEM_SO").unwrap_or_else(|_| "/tmp/libumem_unix.so".into());
-    // "/a/b.so" -> "\??\Z:\a\b.so"
-    let name: Vec<u16> = format!("\\??\\Z:{}", so.replace('/', "\\")).encode_utf16().collect();
-    let us = UnicodeString { length: (name.len() * 2) as u16, max: (name.len() * 2) as u16, buffer: name.as_ptr() };
-    // SAFETY: lookups in ntdll; the query fills 16 bytes.
-    unsafe {
-        let ntdll = GetModuleHandleA(c"ntdll.dll".as_ptr().cast());
-        let var = GetProcAddress(ntdll, c"__wine_unix_call_dispatcher".as_ptr().cast());
-        let Some(var) = var else {
-            tracing::warn!("umem: ntdll has no __wine_unix_call_dispatcher");
-            return None;
-        };
-        let dispatch: u64 = *(var as *const u64);
-        let mut res = [0u64; 2];
-        let st = NtQueryVirtualMemory(GetCurrentProcess() as *mut c_void, (&raw const us).cast(), 1002, res.as_mut_ptr().cast(), 16, std::ptr::null_mut());
-        if st != 0 {
-            tracing::warn!(status = format_args!("{st:#x}"), %so, "umem: the unix library did not load");
+    // Under Wine the Linux library (default /tmp/libumem_unix.so), natively on Windows vkback_unix.dll
+    // in process (victory_gpu::unixgate::load, docs/win10/PHASE1.md WP2).
+    let lib = match victory_gpu::unixgate::load("/tmp/libumem_unix.so") {
+        Ok(l) => l,
+        Err(e) => {
+            tracing::warn!(%e, "umem: the library did not load");
             return None;
         }
+    };
+    let so = std::env::var("VICTORY_UMEM_SO").unwrap_or_default();
+    // SAFETY: the library's own dispatcher and table.
+    unsafe {
         let c = Client {
-            dispatch: std::mem::transmute::<u64, unsafe extern "system" fn(u64, u32, *mut c_void) -> i32>(dispatch),
-            funcs: res[1],
+            dispatch: lib.dispatch,
+            funcs: lib.funcs,
             // The limits every run set (`VICTORY_UMEM_MAX_ALLOC_MB` / `_MAX_TOTAL_MB`, removed).
             max_alloc: 8192 * MIB,
             max_total: 16384 * MIB,
