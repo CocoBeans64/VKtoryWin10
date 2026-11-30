@@ -151,6 +151,26 @@ Same `umem::Memory` API, a Windows backend:
 - Binds: on the same `VkQueue` as vkback (test 5: a bind on another queue ignores its wait). The queue's lock moves
   into umem (`umem::queue_lock`), taken by vkback's submissions and by umem's bind sender on Windows.
 
+**Status (2026-11-30): umem's backend done; the HLE side (WP3b) is left.**
+- `greenfield/umem/src/os_windows.rs` (view registry, placeholders, sections), Windows `make_chunk` (import of the
+  master view), one device setup for both systems, binds on the renderer's queue under `umem::queue_lock`.
+- Found on the way: AMD's driver crashes (null read in `amdvlk64.dll`) when a sparse buffer asks for an opaque
+  capture address, so on Windows every window has its own address (nothing needed one bias: a GPU range stops at
+  its window's end, `committed_from`). A view's protection can never go above the one it was mapped with, so views
+  are mapped read-write and then protected.
+- Tests on Windows: umem lib 17, `tests/gpu.rs` 12/12, `tests/sparse_mode.rs` 14/14 (1 ignored by design: the
+  ordering tests run on the shared queue with semaphores); the in-process DLL test runs `OP_INIT`, `OP_COMMIT`,
+  `OP_LOCATE` (WP2's done-when).
+- **WP3b, the HLE side (`crates/victory-hle/src/modules/xmem.rs`, `umem.rs`):**
+  - `show_pool` / `hide`: under Wine the placeholder becomes a private `PAGE_NOACCESS` commit that umem's mmap
+    covers, then `VirtualProtect`; natively umem maps its view into the placeholder itself, so both steps go
+    (and `hide` must not split an exact placeholder and call it a failure).
+  - `XMemVirtualAlloc` + `umem::commit_range`: under Wine, Wine commits the range and umem maps over the commit.
+    A private commit cannot take a view natively: the range umem will back must stay a placeholder.
+  - The fault handler: an access in the gap of a re-point (`umem::os::remapping`) waits and runs again.
+  - Title addresses umem binds must stay below 2^40 (`window()`); natively the HLE's pool window must be
+    reserved there too.
+
 ### WP4. Present (M)
 - `VK_KHR_win32_surface` on the title's HWND (`OP_LIVE_WINDOW` a1 already carries it) instead of the xcb child
   window; swapchain, overlay, downscale and screenshots unchanged.
