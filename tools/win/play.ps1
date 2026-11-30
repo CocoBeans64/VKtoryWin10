@@ -40,6 +40,10 @@ $env:VKB_LIVE_DIR = Join-Path $D 'vk'
 $env:VKB_LIVE_LOG = Join-Path $D 'vk.log'
 $env:VKB_LIVE_SHOT = Join-Path $D 'shot'
 $env:VKB_STATS = '1'
+# The title's own data (user profile, saves, storage, temp) apart from other VIctory forks' in
+# %LOCALAPPDATA%ictory\data: a profile or save another fork wrote may not be what this one expects.
+if (-not $env:VICTORY_DATA_DIR) { $env:VICTORY_DATA_DIR = Join-Path $env:VKTORY_DATA 'title-data' }
+New-Item -ItemType Directory -Force $env:VICTORY_DATA_DIR | Out-Null
 $keys = Join-Path $D 'keys.txt'
 New-Item -ItemType File -Force $keys | Out-Null
 $env:VICTORY_KEYS_FILE = $keys
