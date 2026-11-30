@@ -1,6 +1,6 @@
 //! win-probe: phase 0 of the Windows 10 port (docs/win10/PHASE0.md).
 //!
-//! `win-probe [all|alias|bind|mesh|speed|order|scale]`; `PROBE_GPU=<part of the name>` picks the card
+//! `win-probe [all|alias|bind|mesh|speed|order|scale|table]`; `PROBE_GPU=<part of the name>` picks the card
 //! (default: the first discrete GPU).
 
 mod alias;
@@ -10,6 +10,8 @@ mod mesh;
 mod order;
 mod scale;
 mod speed;
+mod spv_table;
+mod table;
 mod spv;
 mod win;
 
@@ -23,13 +25,14 @@ fn main() {
         }
     };
     d.report();
-    let tests: [(&str, &str, fn(&dev::Dev) -> dev::R<()>); 6] = [
+    let tests: [(&str, &str, fn(&dev::Dev) -> dev::R<()>); 7] = [
         ("alias", "1. title memory: section views imported and bound twice into a sparse window", alias::run),
         ("bind", "2. cost of vkQueueBindSparse", bindcost::run),
         ("mesh", "3. wave sizes the driver picks", mesh::run),
         ("speed", "4. shader read speed through the window, by backing", speed::run),
         ("order", "5. remaps ordered by a timeline semaphore, no CPU wait", order::run),
         ("scale", "6. the route at the game's size", scale::run),
+        ("table", "8-10. phase 0c: a software page table instead of sparse remaps", table::run),
     ];
     for (key, title, run) in tests {
         if which == "all" || which == key {

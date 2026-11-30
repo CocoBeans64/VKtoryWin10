@@ -1,0 +1,40 @@
+device      AMD Radeon RX 6800 XT (Vulkan 1.4.315)
+driver      AMD proprietary driver 26.11.2 (AMD proprietary shader compiler)
+sparse      address space 0x7ff900000000, residencyNonResidentStrict 1, alignedMipSize 0
+host import minImportedHostPointerAlignment 0x1000
+subgroups   32..64 lanes, requiredSubgroupSizeStages COMPUTE
+mesh        maxMeshWorkGroupInvocations 256, maxPreferredMeshWorkGroupInvocations 256, maxMeshOutputVertices 256, prefersLocalInvocationVertexOutput 1, meshOutputPerVertexGranularity 256
+memory      type 0: heap 1 (16368 MiB) DEVICE_LOCAL
+memory      type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT
+memory      type 2: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT
+memory      type 3: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED
+memory      type 4: heap 1 (16368 MiB) DEVICE_LOCAL | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 5: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 6: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 7: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 8: heap 1 (16368 MiB) DEVICE_LOCAL
+memory      type 9: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT
+memory      type 10: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT
+memory      type 11: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED
+memory      type 12: heap 1 (16368 MiB) DEVICE_LOCAL | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 13: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 14: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 15: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+
+== 8-10. phase 0c: a software page table instead of sparse remaps
+  plain buffer + HOST_ALLOCATION: features IMPORTABLE
+  PASS the driver states host imports into plain buffers are supported (in spec)
+  backing                                                     stream GB/s    chase us/step
+  flat VRAM buffer, no table (reference)                            805.3             8.30
+  through the table: VRAM chunks, pages in order                    794.9             8.37
+  through the table: VRAM chunks, pages at random                   784.5             8.46
+  through the table: imported RAM chunks, pages in order             28.8           472.38
+  through the table: imported RAM chunks, pages at random            28.8           464.21
+  PASS one submission per remap (recorded and submitted in the loop): every read sees the page mapped just before it (2000/2000 right)
+    one submission per remap (recorded and submitted in the loop): 323.0 ms for 2000 remaps, 161.5 us per remap (entry write + read)
+  PASS all in one command buffer: every read sees the page mapped just before it (2000/2000 right)
+    all in one command buffer: 5.1 ms for 2000 remaps, 2.5 us per remap (entry write + read)
+    99840 entry writes in batches of 256: 0.16 us per write (record + submit + GPU)
+    projected for a boat run (~1.12M ops): 0.2 s (sparse on this driver ~190 s, RADV ~37 s)
+
+3 passed, 0 failed
