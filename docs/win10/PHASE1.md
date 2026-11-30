@@ -1,0 +1,147 @@
+# Windows 10 port, phase 1: plan
+
+Fork-only (CocoBeans64/VKtoryWin10). Inputs: PHASE0.md, PHASE0B-results.md, PHASE0C-results.md. Machine: Windows 10
+19045, Ryzen 7 7800X3D, 31 GB, RX 6800 XT, AMD 26.11.2. Every game run happens on the user's go.
+
+## Goal and milestones
+
+| Milestone | Means | Gate |
+|---|---|---|
+| **M1: it runs** | victory.exe on Windows with vkback in process, umem on Windows memory, presenting to the title's window | Menus, then the boat and prison cell scenes (docs/SCENES.md) render; 10 minutes without device loss or crash; picture judged by the user against the Linux reference description |
+| **M2: remaps off the driver** | Software page table for by-address shader accesses; remaps written into the stream | Remap cost per boat run < 5 s of CPU (phase 0c projects ~0.2 s); the same scenes render the same as M1 |
+| **M3: the frame budget** | VRAM replicas of the write-combined heaps, then the same perf work as the ROADMAP | fps against the Linux reference (22-23 fps on an RX 9070 XT) and against VIctory's D3D12 path on this PC (Belobug fork: 16-19 fps) |
+
+## What phase 0 decided, and what it left open
+
+Decided:
+- Title pages are **Windows sections** (pagefile-backed), mapped at title addresses through placeholders
+  (`MapViewOfFile3`), as the HLE already does without umem. Each 4 MiB chunk is imported once
+  (`VK_EXT_external_memory_host`, `HOST_ALLOCATION`); never per page (160 us per 64 KiB import).
+- **No CPU-visible VRAM at title addresses** (no `VK_EXT_map_memory_placed`; driver mappings land above 2^40).
+  CPU-visible title memory is RAM (28.8 GB/s, 470 us latency for the GPU). GPU-only pages (attribute 0x801) are VRAM.
+- **Sparse binds only on the main queue, ordered by timeline semaphores, batched.** Without a semaphore, or on a
+  second queue, the driver binds too early (test 5). A correct bind call blocks the CPU (~150 us + ~50 us per page).
+- **By-address shader accesses can go through a software page table**: in spec, 1-3 % on VRAM, remaps ~free and
+  ordered by the stream (phase 0c).
+- Compute keeps its required wave sizes; mesh/task stages must not ask for one on this driver (they run wave64 anyway).
+
+Open (decision D1, taken on M1's measurements):
+- **Buffer views over title memory.** The title's own descriptors (buffer views, root views), vertex/index ranges,
+  indirect arguments, copies and texture fills all need a *contiguous* GPU range: vkback turns them into ranges of
+  the sparse title window (`descjob.rs` `locate_span`, `fill.rs`, `texback.rs`, `lib.rs` copies and indirect counts,
+  `landing.rs`). The page table alone does not serve them. Three ways, picked by how many remaps touch pages that
+  such ranges reference:
+  1. keep the window for them, with its binds applied lazily in batches (cheap if few remapped pages are reached
+     this way);
+  2. translate view accesses through the table too (typed buffer loads then need format decoding in the shader:
+     large translator work);
+  3. copy the remapped part of a range into a contiguous scratch buffer at use (the old copies path; bounded cost
+     if rare).
+
+## Work packages
+
+Sizes: S < 2 days, M < 1 week, L > 1 week of focused work.
+
+### WP1. Build on Windows (M)
+- `greenfield` (vkback, umem, frame, vicrec) builds for `x86_64-pc-windows-msvc` natively (no cargo-xwin needed
+  on Windows). Linux-only code goes behind `cfg(unix)` / `cfg(windows)` at module level, not inside hot paths:
+  - `umem/src/lib.rs`, `mapping.rs` (dma-buf, `mmap`): replaced by WP3's backend.
+  - `vkback/src/present.rs`, `present/xcb.rs`: replaced by WP4.
+  - `vkback/src/live.rs` (`dlopen`, `clock_gettime`), `frec.rs`, `umem/src/timeline.rs`: clocks via
+    `QueryPerformanceCounter` / `QueryThreadCycleTime`; the `dlopen` replaced by what it loads on Windows.
+  - `vkback/src/lat.rs` (`/proc/pressure`, `/proc/vmstat`, `RUSAGE_THREAD`), `selfread.rs`: Windows counters where
+    one exists (`GetProcessMemoryInfo`, `GetThreadTimes`), otherwise the field logged as "n/a" (rule 5, no silent
+    zero).
+  - `vkback/src/hotkey.rs` (`localtime_r`): `GetLocalTime`.
+- New crate `greenfield/win/vkback-win` (cdylib `vkback_win.dll`): the same entry table as
+  `greenfield/wine/vkback-unix` (codes.rs `OP_*`, one `Call` block), exported as `vkback_funcs`.
+- dxil-spirv / dxil-probe built with CMake + MSVC; `translate-dir`, `rect-gs`, `vk-store` as Windows binaries.
+- `tools/win/build.ps1` (+ `vktory-win.conf`) builds everything into one folder.
+- **Done when:** it builds; `cargo test` of vkback lib, umem (non-GPU), frame, victory-shader, victory-formats pass.
+
+### WP2. The bridge in process (S)
+- `crates/victory-hle/src/modules/umem.rs` `load()` and `crates/victory-gpu/src/vklive.rs` `load()` get a Windows
+  branch (`VICTORY_VKBACK_DLL`): `LoadLibraryW`, `GetProcAddress("vkback_funcs")`, and a local dispatcher with
+  ntdll's dispatcher signature (`fn(funcs, op, args) -> status`) that indexes the table. `unixgate::dispatch` and
+  every caller stay as they are.
+- The Wine-only detail: the unixgate comment's forced-unwind problem does not exist natively, but `close()` stays
+  (threads must still be out of the DLL at exit).
+- **Done when:** a small test exe (as `umem-pe/umem-test.exe`) calls `OP_HELLO`, `OP_INIT`, `OP_COMMIT`,
+  `OP_LOCATE` through the DLL.
+
+### WP3. umem on Windows (L)
+Same `umem::Memory` API, a Windows backend:
+- **Pools** (`create_pool` / `pool_view` / `unview` / `pool_release`): one pagefile-backed section per pool
+  (`SEC_RESERVE`, committed per chunk), a private master view per chunk for the import, chunk imported once into
+  device memory on first use. `pool_view(at)` = `MapViewOfFile3(..., MEM_REPLACE_PLACEHOLDER)` at the title address
+  for the CPU + a sparse bind for the GPU (until M2 replaces it). `unview` = unmap preserving the placeholder +
+  null bind.
+- **Commits** (`commit` / `commit_attr`): a section of their own, same scheme. Kinds asking for CPU-visible VRAM
+  (write-combined heaps, ~3 GB) get RAM, counted and logged once as "VRAM asked, RAM given" until WP8.
+- **GPU-only views** (`POOL_VIEW_GPU_ONLY`, 0x801): VRAM chunks, GPU bind only.
+- **Binds**: main queue, batched per vkback flush (`binds.rs` already batches), one timeline semaphore per flush
+  ordering it before the next submission; no second queue.
+- **HLE side** (`crates/victory-hle/src/modules/xmem.rs`): on Linux the placeholder is replaced by a private
+  `PAGE_NOACCESS` commit that umem's `mmap` covers; on Windows umem maps the section into the placeholder itself, so
+  that step is skipped (Windows branch at the one call site).
+- `cpu_read_ok` (`OP_CPU_READ_SLOW`): always fast on Windows (no CPU-visible VRAM).
+- **Done when:** umem's `tests/gpu.rs` round trips (per kind, views, re-point, unview, decommit, pools, spill)
+  pass on Windows; the probe's numbers are reproduced through the umem API.
+
+### WP4. Present (M)
+- `VK_KHR_win32_surface` on the title's HWND (`OP_LIVE_WINDOW` a1 already carries it) instead of the xcb child
+  window; swapchain, overlay, downscale and screenshots unchanged.
+- FIFO present; no `VK_KHR_present_wait` on this driver (ROADMAP "Pacing on displays without VRR" needs another
+  route here).
+- **Done when:** the menu shows in the game window.
+
+### WP5. Driver differences (S)
+- `vkback/src/pipejob.rs` `stage_size`: no required subgroup size for mesh/task on this driver (measured wave64,
+  phase 0 test 3); keep it for compute.
+- The shader store and pipeline cache keyed by driver too (AMD proprietary vs RADV).
+- Do not trust `VkPipelineExecutablePropertiesKHR::subgroupSize` on this driver (misreports a required 32).
+- **Done when:** every pipeline of the shader store compiles on this driver (a `vk-store` pass over the store),
+  failures listed.
+
+### M1 runs
+Scripts `tools/win/play.ps1` (store warm-up, then the title, run folder with `log.txt` and `vk.log`, as `play.sh`).
+On the user's go: menus, boat scene, prison cell, 10 minutes each. Measure with the flight recorder and `VKB_LAT`
+(port `greenfield/tools/frec/frames.py` runs as is under Windows Python).
+
+Measurements M1 must produce for D1:
+- remaps per second, and per remap whether its pages were reached in the last N frames by: a shader by address,
+  a buffer view / root view, a texture fill, a copy or indirect read (counters at `descjob.rs`, `fill.rs`,
+  `texback.rs`, `lib.rs` copy/indirect, keyed by 64 KiB page);
+- time in bind flushes per frame and their CPU blocking.
+
+### WP6. The page table (M2) (L)
+- vkback keeps a 16 MiB table (one u64 per 64 KiB title page, ReBAR VRAM); `pool_view` / `unview` queue an entry
+  write (`vkCmdUpdateBuffer` or one copy per batch) into the next command buffer vkback submits (never a submission
+  of its own: ~130-160 us each on this driver).
+- Translator (`crates/victory-shader/src/emit/lower.rs`, the flat-view lowering at `FLAT_VIEWS` / `FLAT_SLICE_BITS`):
+  behind a fork-only switch, by-address accesses load `table[a >> 16]` and read at `entry + (a & 0xffff)`; accesses
+  that can cross a 64 KiB boundary are split. Retranslation of the store needed.
+- Buffer views and the rest: as D1 decides.
+- **Done when:** boat and prison render as in M1; remap CPU time per boat run measured.
+
+### WP7. VRAM replicas (M3) (M)
+- Pages of the write-combined heaps: the table (and window) point the GPU at a VRAM copy, refreshed from the RAM
+  pages the CPU wrote since the last submission (vkback's write tracking, `texwatch.rs` / page guards), one batched
+  copy per submission.
+- **Done when:** GPU time per frame against M2 measured on both scenes.
+
+## Order
+
+WP1 -> WP2 -> WP3 and WP4 in parallel -> WP5 -> M1 runs -> D1 -> WP6 -> WP7. WP3 and WP4 touch different files
+and can be separate sessions.
+
+## Risks
+
+| Risk | Seen in | Plan |
+|---|---|---|
+| Sparse window + host import is outside the driver's stated support | test 7 | Fine for M1; WP6 moves the hot remaps off it; a driver update is re-checked with `win-probe all` |
+| Bind flushes block the CPU and cost ~2-5x RADV | tests 5-6 | Accepted for M1 (correct first), removed by WP6 |
+| AMD's SPIR-V compiler treats translated shaders differently from ACO (float, helper lanes, wave ops) | not measured | WP5 compiles the whole store; M1 picture checks; the translator's on-card tests run through D3D12 today (ROADMAP "On-card tests on the Vulkan path") |
+| GPU reads of CPU-visible heaps from RAM | test 4 | Measured in M1; WP7 |
+| No `VK_KHR_present_wait` | vulkaninfo | FIFO pacing only for now |
+| Upstream merges change the Linux code under the fork | the fork | Rebase per milestone; Windows code stays in its own files and `cfg(windows)` modules |
