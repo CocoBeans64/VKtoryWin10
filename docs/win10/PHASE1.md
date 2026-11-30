@@ -251,6 +251,16 @@ Belobug opens the same files in the same order up to `XUserAddAsync` and then tr
 crashes there. Next: follow the callers (`+0x5bb7cce`, `+0x1dc5cb4`) back to where that pointer is set and which
 HLE answer feeds it.
 
+**Crash analysis (dumpbin, 2026-11-30):** both callers reach the fault through `0x140B5A490` (a jump to
+`0x140B5A5D0`) with a struct whose first word is `table[i]`: `table = [G+0xC78]`, `i` from `[G+0xC68]` and the byte at
+`0x148981EF8`, where `G = [0x148981EF0]`. `G` is written once, lazily, at `0x141DC5A97` as the result of
+`0x141ADCC20("lod_lights")`, a lookup by name; the byte is the result of `0x144F28CD0(G+0xC80, count, 0x2A84B4A0)`, a
+lookup by hash in it. So the title finds the object `lod_lights` but the sub-entry `0x2A84B4A0` of it has no
+pointer. Belobug at the same point (after `core_licenses_data.rpf`) creates dozens of compute pipelines from their
+containers; both forks refuse `Deserialize*PipelineStateX` alike (29 calls a run in Belobug). VKtory translates
+pipelines lazily, so its log not showing compute translations there proves nothing yet. Next: find who writes
+`[obj+0xC78][i]` (the object `0x141ADCC20` returns) and which HLE call precedes it.
+
 Measurements M1 must produce for D1:
 - remaps per second, and per remap whether its pages were reached in the last N frames by: a shader by address,
   a buffer view / root view, a texture fill, a copy or indirect read (counters at `descjob.rs`, `fill.rs`,
