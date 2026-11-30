@@ -1,11 +1,9 @@
 //! The operating-system layer under umem: CPU mappings of chunk memory at title addresses, address
-//! reservations, protection, temporary read views of a chunk, a monotonic clock and the strict-mode
-//! kill.
+//! reservations, protection, reads of a chunk's bytes, a monotonic clock and the strict-mode kill.
 //!
-//! Linux maps the chunks' dma-buf fds with `mmap`. On Windows the chunks will be pagefile-backed
-//! sections imported into Vulkan (docs/win10/PHASE1.md, WP3, measured in PHASE0*.md); until that
-//! backend exists [`crate::Memory::new`] refuses to start on Windows and every mapping call here
-//! fails with [`unsupported`] (rule 5: loud, never a silent no-op).
+//! Linux (here): a chunk's backing is its dma-buf fd, mapped with `mmap(MAP_FIXED)`, which replaces any
+//! sub-range of an older mapping atomically. Windows: os_windows.rs (sections, placeholders, a view
+//! registry).
 
 #[cfg(unix)]
 pub use unix::*;
@@ -15,6 +13,9 @@ pub use windows::*;
 #[cfg(unix)]
 mod unix {
     use crate::{os_err, Error, Prot, Result};
+
+    /// A chunk's backing: its dma-buf fd.
+    pub type Backing = i32;
 
     fn bits(p: Prot) -> i32 {
         match p {
@@ -126,60 +127,5 @@ mod unix {
 }
 
 #[cfg(windows)]
-mod windows {
-    use crate::{Error, Prot, Result};
-
-    /// The error every mapping call returns until the Windows backend exists.
-    pub(crate) fn unsupported() -> Error {
-        Error::Os(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "umem has no Windows memory backend yet (docs/win10/PHASE1.md WP3)",
-        ))
-    }
-
-    pub(crate) unsafe fn map_fd(_fd: i32, _off: u64, _len: u64, _at: usize, _prot: Prot) -> Result<()> {
-        Err(unsupported())
-    }
-
-    /// Never reached: nothing is mapped without [`map_fd`].
-    pub(crate) unsafe fn map_none(_at: usize, _len: u64) {}
-
-    pub fn reserve(_at: Option<usize>, _len: u64) -> Result<usize> {
-        Err(unsupported())
-    }
-
-    pub(crate) unsafe fn protect(_at: usize, _len: usize, _prot: Prot) -> Result<()> {
-        Err(unsupported())
-    }
-
-    pub(crate) struct ReadView;
-
-    impl ReadView {
-        pub(crate) fn new(_fd: i32, _off: u64, _len: usize) -> Result<ReadView> {
-            Err(unsupported())
-        }
-
-        pub(crate) fn ptr(&self) -> *const u8 {
-            std::ptr::null()
-        }
-    }
-
-    /// Never reached: no fd is made without the Linux backend.
-    pub(crate) unsafe fn close_fd(_fd: i32) {}
-
-    pub(crate) fn now_ns() -> u64 {
-        use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-        let (mut c, mut f) = (0i64, 0i64);
-        // SAFETY: plain out-parameters.
-        unsafe {
-            QueryPerformanceCounter(&mut c);
-            QueryPerformanceFrequency(&mut f);
-        }
-        (c as u128 * 1_000_000_000 / f.max(1) as u128) as u64
-    }
-
-    /// `abort` cannot be caught on Windows (`__fastfail`), so the title's handlers cannot run on.
-    pub(crate) fn kill_self() -> ! {
-        std::process::abort()
-    }
-}
+#[path = "os_windows.rs"]
+mod windows;

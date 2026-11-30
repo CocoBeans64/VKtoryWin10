@@ -263,11 +263,8 @@ pub fn submit_on(dev: &Device, queue: vk::Queue, mem: Option<&umem::Memory>, cbs
     }
 }
 
-/// The device queue is shared by vkback's renderer, its submission thread and umem's copies
-/// (vkback-unix `gpu_run`, title threads): Vulkan wants submissions to one queue serialised.
-static QUEUE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// Held while submitting to (or presenting on, or waiting idle for) the device queue.
-pub fn queue_lock() -> std::sync::MutexGuard<'static, ()> {
-    umem::lockwait::lock(&QUEUE).unwrap_or_else(|p| p.into_inner())
+/// Held while submitting to (or presenting on, or waiting idle for) the device queue. The lock is
+/// umem's (`umem::queue_lock`): on Windows umem's binds go on this queue too (docs/win10/PHASE1.md WP3).
+pub fn queue_lock() -> umem::QueueGuard {
+    umem::queue_lock()
 }

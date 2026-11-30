@@ -213,16 +213,35 @@ mod tests {
         assert_eq!(c.o[1], u64::from(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }));
         // A code past the table is refused, as Wine refuses it.
         assert_eq!(call(&lib, 10_000, &mut Call::default()), INVALID_PARAMETER);
-        // OP_INIT fails loudly until umem's Windows backend (WP3); OP_LAST_ERROR says why.
+        // OP_INIT makes umem's device (its Windows backend, WP3); OP_LAST_ERROR says why if not.
+        let last_error = |lib: &Library| {
+            let mut text = vec![0u8; 512];
+            let mut le = Call::default();
+            le.a = [text.as_mut_ptr() as u64, text.len() as u64, 0, 0, 0, 0];
+            call(lib, 21, &mut le);
+            String::from_utf8_lossy(&text[..le.ret.max(0) as usize]).into_owned()
+        };
         let mut init = Call::default();
         assert_eq!(call(&lib, 4, &mut init), 0);
-        assert!(init.ret < 0, "OP_INIT succeeded without a Windows backend: {}", init.ret);
-        let mut text = vec![0u8; 512];
-        let mut le = Call::default();
-        le.a = [text.as_mut_ptr() as u64, text.len() as u64, 0, 0, 0, 0];
-        assert_eq!(call(&lib, 21, &mut le), 0);
-        let msg = String::from_utf8_lossy(&text[..le.ret.max(0) as usize]).into_owned();
-        assert!(msg.contains("WP3"), "{msg}");
+        assert_eq!(init.ret, 0, "OP_INIT: {}", last_error(&lib));
+        // OP_COMMIT (GTT cached, read-write) at a placeholder we reserve, then OP_LOCATE: title memory
+        // the CPU writes at its address and the GPU reaches at a device address.
+        use windows_sys::Win32::System::Memory::{VirtualAlloc2, MEM_RESERVE, MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS};
+        let len = 1u64 << 20;
+        let at = unsafe {
+            VirtualAlloc2(std::ptr::null_mut(), std::ptr::null(), len as usize, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, std::ptr::null_mut(), 0)
+        } as u64;
+        assert_ne!(at, 0);
+        let mut commit = Call::default();
+        commit.a = [1, at, len, 2, 0, 0];
+        assert_eq!(call(&lib, 5, &mut commit), 0);
+        assert_eq!(commit.ret, 0, "OP_COMMIT: {}", last_error(&lib));
+        unsafe { ((at + 4096) as *mut u32).write_volatile(0x5eed_1234) };
+        let mut loc = Call::default();
+        loc.a[0] = at + 4096;
+        assert_eq!(call(&lib, 16, &mut loc), 0);
+        assert_eq!(loc.ret, 0, "OP_LOCATE: not mapped");
+        assert_eq!(loc.o[2], commit.o[2] + 4096, "the device address follows the title address");
         // The same DLL a second time (umem.rs and vklive.rs both load it): the same table.
         assert_eq!(load("").unwrap().funcs, lib.funcs);
     }

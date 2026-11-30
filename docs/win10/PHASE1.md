@@ -129,6 +129,28 @@ Same `umem::Memory` API, a Windows backend:
 - **Done when:** umem's `tests/gpu.rs` round trips (per kind, views, re-point, unview, decommit, pools, spill)
   pass on Windows; the probe's numbers are reproduced through the umem API.
 
+**WP3 design, from reading umem and a placeholder experiment on this PC (2026-11-30):**
+- What differs from Linux: `mmap(MAP_FIXED)` replaces any sub-range of an existing mapping atomically, and umem
+  relies on it (a view re-points part of an older one; `map_none` punches a hole). A Windows view is all or
+  nothing (`UnmapViewOfFile2` takes the whole view) and goes only into a placeholder of exactly its size.
+- Measured here: placeholders and views work at **4 KiB** granularity and 4 KiB section offsets (no 64 KiB rule
+  for views into placeholders); `VirtualQuery` reports every placeholder and every view as its own region (base =
+  allocation base); coalescing needs exactly whole placeholders and works across two reservations;
+  `VirtualProtect` works on part of a view.
+- So `os.rs` on Windows keeps a registry of the views it made. Mapping `[at, at+len)` unmaps every view that
+  overlaps it (keeping placeholders), coalesces the placeholders of the span, splits out exact placeholders for the
+  left rest, the new piece and the right rest, and maps them (the rests as they were). `map_none` does the same
+  without the new piece. One lock serialises these (Wine's `virtual_mutex` did the same under Linux). The rests are
+  unmapped for a moment: a title thread touching them then faults; the HLE's fault handler must wait for the
+  remap (`os::remapping(addr)`), as it does for its own section views.
+- A chunk's backing (`os::Backing`, an fd on Linux) is a pagefile-backed section plus a master view; the master
+  view is imported into Vulkan (`HOST_ALLOCATION`) and gives `read_backing` and the stray-write check their bytes
+  without a temporary mapping.
+- Every kind is imported RAM for now (no CPU-visible VRAM at title addresses); a VRAM request is counted and logged
+  once. GPU-only VRAM chunks and VRAM replicas are WP7.
+- Binds: on the same `VkQueue` as vkback (test 5: a bind on another queue ignores its wait). The queue's lock moves
+  into umem (`umem::queue_lock`), taken by vkback's submissions and by umem's bind sender on Windows.
+
 ### WP4. Present (M)
 - `VK_KHR_win32_surface` on the title's HWND (`OP_LIVE_WINDOW` a1 already carries it) instead of the xcb child
   window; swapchain, overlay, downscale and screenshots unchanged.

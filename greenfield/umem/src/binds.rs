@@ -130,7 +130,7 @@ pub(crate) struct Dead {
     pub(crate) after: u64,
     /// The reader timeline value to pass before the memory goes (`reader_reserved` at `bury`).
     pub(crate) reader_after: u64,
-    pub(crate) fd: i32,
+    pub(crate) fd: crate::os::Backing,
     pub(crate) buffer: vk::Buffer,
     pub(crate) memory: vk::DeviceMemory,
 }
@@ -476,6 +476,9 @@ impl Memory {
                 let (sig, svals) = ([o.tl], [b.n]);
                 let mut tsi = vk::TimelineSemaphoreSubmitInfo::default().wait_semaphore_values(&b.wvals).signal_semaphore_values(&svals);
                 let bi = [vk::BindSparseInfo::default().wait_semaphores(&b.waits).buffer_binds(&infos).signal_semaphores(&sig).push_next(&mut tsi)];
+                // Windows binds on the renderer's queue (`shared_queue`): its lock, unless this thread is inside
+                // a submission already (`queue_submit` -> `bind_wait` -> here).
+                let _q = (self.shared_queue && !crate::holds_queue()).then(crate::queue_lock);
                 let r = {
                     let _t = crate::span!("bind flush: vkQueueBindSparse");
                     unsafe { self.device.queue_bind_sparse(self.sparse_queue, &bi, vk::Fence::null()) }
@@ -515,7 +518,7 @@ impl Memory {
 
     /// Frees a chunk's Vulkan objects once the GPU is past everything queued so far (its unbinds,
     /// and the reader's work submitted before them).
-    pub(crate) unsafe fn bury(&self, st: &mut State, fd: i32, buffer: vk::Buffer, memory: vk::DeviceMemory) {
+    pub(crate) unsafe fn bury(&self, st: &mut State, fd: crate::os::Backing, buffer: vk::Buffer, memory: vk::DeviceMemory) {
         // The flush that carries the unbinds queued so far (sent by the next `send`).
         self.prepare(st, true);
         let o = self.order();
@@ -537,9 +540,10 @@ impl Memory {
         st.graveyard.retain(|d| {
             if d.after > done || d.reader_after > read { return true; }
             unsafe {
-                crate::os::close_fd(d.fd);
+                // The memory before its backing: on Windows it is an import of the backing's view.
                 self.device.destroy_buffer(d.buffer, None);
                 self.device.free_memory(d.memory, None);
+                crate::os::close_fd(d.fd);
             }
             bindlog::line(format_args!("chunk freed mem={:#x}", vk::Handle::as_raw(d.memory)));
             false
@@ -552,9 +556,9 @@ impl Memory {
     /// Teardown: everything buried is freed (the device is idle).
     pub(crate) unsafe fn reap_all(&self, st: &mut State) {
         for d in st.graveyard.drain(..) {
-            crate::os::close_fd(d.fd);
             self.device.destroy_buffer(d.buffer, None);
             self.device.free_memory(d.memory, None);
+            crate::os::close_fd(d.fd);
         }
     }
 }

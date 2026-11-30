@@ -84,7 +84,18 @@ impl Drop for Harness {
 pub unsafe fn rd(a: usize) -> u32 { std::ptr::read_volatile(a as *const u32) }
 pub unsafe fn wr(a: usize, v: u32) { std::ptr::write_volatile(a as *mut u32, v) }
 
+/// Is the first byte at `a` readable (without faulting)? Windows: ReadProcessMemory on ourselves.
+#[cfg(windows)]
+pub fn readable(a: usize) -> bool {
+    use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let mut b = 0u8;
+    let mut n = 0usize;
+    unsafe { ReadProcessMemory(GetCurrentProcess(), a as *const _, (&raw mut b).cast(), 1, &mut n) != 0 && n == 1 }
+}
+
 /// Is the first byte at `a` readable (without faulting)? Uses write(2) to a pipe.
+#[cfg(unix)]
 pub fn readable(a: usize) -> bool {
     unsafe {
         let mut fds = [0i32; 2];

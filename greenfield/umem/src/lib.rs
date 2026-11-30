@@ -233,7 +233,7 @@ pub struct Stats {
 pub(crate) struct RawChunk {
     memory: vk::DeviceMemory,
     buffer: vk::Buffer,
-    fd: i32,
+    fd: os::Backing,
     device_address: u64,
 }
 
@@ -241,7 +241,7 @@ struct Chunk {
     kind: Kind,
     memory: vk::DeviceMemory,
     buffer: vk::Buffer,
-    fd: i32,
+    fd: os::Backing,
     size: u64,
     device_address: u64,
     free: FreeList,
@@ -365,11 +365,14 @@ pub struct Memory {
     instance: ash::Instance,
     pdev: vk::PhysicalDevice,
     device: ash::Device,
+    #[cfg(unix)]
     fdx: ash::khr::external_memory_fd::Device,
     queue_family: u32,
     has_budget: bool,
     capture_replay: bool,
     sparse_queue: vk::Queue,
+    /// The sparse queue is the renderer's queue (Windows): binds take [`queue_lock`] as its submissions do.
+    shared_queue: bool,
     /// Binds ordered against the reader's GPU work (`binds`).
     order: binds::Order,
     device_bias: std::sync::atomic::AtomicU64,
@@ -433,6 +436,37 @@ pub fn warn(line: &str) {
 
 pub(crate) fn os_err() -> Error { Error::Os(std::io::Error::last_os_error()) }
 
+/// The renderer's device queue is shared by vkback's renderer, its submission thread, umem's copies
+/// and, on Windows, umem's binds (`shared_queue`): Vulkan wants calls on one queue serialised.
+static QUEUE: Mutex<()> = Mutex::new(());
+std::thread_local! {
+    /// This thread holds [`QUEUE`] (a bind sent from inside a submission must not take it again).
+    static HOLDS_QUEUE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Held while submitting to, binding on, presenting on or waiting idle for the device queue.
+pub struct QueueGuard {
+    _g: std::sync::MutexGuard<'static, ()>,
+}
+
+impl Drop for QueueGuard {
+    fn drop(&mut self) {
+        HOLDS_QUEUE.with(|h| h.set(false));
+    }
+}
+
+/// Takes the device queue's lock (vkback's `dev::queue_lock`).
+pub fn queue_lock() -> QueueGuard {
+    let g = lockwait::lock(&QUEUE).unwrap_or_else(|p| p.into_inner());
+    HOLDS_QUEUE.with(|h| h.set(true));
+    QueueGuard { _g: g }
+}
+
+/// Whether this thread holds the device queue's lock.
+pub(crate) fn holds_queue() -> bool {
+    HOLDS_QUEUE.with(|h| h.get())
+}
+
 pub use os::reserve;
 use os::{map_fd, map_none};
 
@@ -440,16 +474,12 @@ impl Memory {
     pub fn new(cfg: Config) -> Result<Memory> {
         // The chunks are dma-buf fds mapped with mmap (os.rs); the Windows backend is WP3
         // (docs/win10/PHASE1.md). Refuse here, before any device is made, rather than fail later.
-        #[cfg(windows)]
-        let _ = cfg;
-        #[cfg(windows)]
-        return Err(Error::Setup("umem: no Windows memory backend yet (docs/win10/PHASE1.md WP3)".into()));
-        #[cfg(unix)]
-        Self::new_unix(cfg)
+        Self::new_device(cfg)
     }
 
-    #[cfg(unix)]
-    fn new_unix(cfg: Config) -> Result<Memory> {
+    /// The instance and device, on Linux (chunks are dma-buf fds, binds on a queue of their own) and on
+    /// Windows (chunks are imported sections, binds on the renderer's queue: docs/win10/PHASE1.md WP3).
+    fn new_device(cfg: Config) -> Result<Memory> {
         unsafe {
             let entry = ash::Entry::load().map_err(|e| Error::Setup(format!("vulkan loader: {e}")))?;
             let app = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_3);
@@ -458,7 +488,11 @@ impl Memory {
             let ihas = |n: &std::ffi::CStr| iexts_avail.iter().any(|e| e.extension_name_as_c_str().map(|x| x == n).unwrap_or(false));
             let mut iexts = vec![];
             if cfg.full_features {
-                for n in [ash::khr::surface::NAME, ash::khr::xcb_surface::NAME] {
+                #[cfg(unix)]
+                let platform_surface = ash::khr::xcb_surface::NAME;
+                #[cfg(windows)]
+                let platform_surface = ash::khr::win32_surface::NAME;
+                for n in [ash::khr::surface::NAME, platform_surface] {
                     if ihas(n) { iexts.push(n.as_ptr()); }
                 }
             }
@@ -476,11 +510,16 @@ impl Memory {
             };
             let avail = instance.enumerate_device_extension_properties(pdev)?;
             let has = |n: &std::ffi::CStr| avail.iter().any(|e| e.extension_name_as_c_str().map(|x| x == n).unwrap_or(false));
-            for need in [ash::khr::external_memory_fd::NAME, ash::ext::external_memory_dma_buf::NAME] {
+            // Linux: chunks are exported as dma-buf fds and mmapped. Windows: sections imported from host pointers.
+            #[cfg(unix)]
+            let needed = [ash::khr::external_memory_fd::NAME, ash::ext::external_memory_dma_buf::NAME];
+            #[cfg(windows)]
+            let needed = [ash::ext::external_memory_host::NAME];
+            for need in needed {
                 if !has(need) { return Err(Error::Setup(format!("missing device extension {need:?}"))); }
             }
             let has_budget = has(ash::ext::memory_budget::NAME);
-            let mut exts = vec![ash::khr::external_memory_fd::NAME.as_ptr(), ash::ext::external_memory_dma_buf::NAME.as_ptr()];
+            let mut exts: Vec<*const std::ffi::c_char> = needed.iter().map(|n| n.as_ptr()).collect();
             if has_budget { exts.push(ash::ext::memory_budget::NAME.as_ptr()); }
             let va_report = va_report && has(ash::ext::device_address_binding_report::NAME);
             if va_report { exts.push(ash::ext::device_address_binding_report::NAME.as_ptr()); }
@@ -504,8 +543,13 @@ impl Memory {
             let qfs = instance.get_physical_device_queue_family_properties(pdev);
             // Binds go through their own queue (a compute family if there is one),
             // so they never need the caller's queue.
+            // Windows: binds go on the renderer's own queue instead (`shared_queue`): AMD's driver applies a bind
+            // made on another queue without waiting for its semaphore (docs/win10/PHASE0B-results.md, test 5).
+            #[cfg(unix)]
             let bind_qf = qfs.iter().position(|q| q.queue_flags.contains(vk::QueueFlags::SPARSE_BINDING)
                 && !q.queue_flags.contains(vk::QueueFlags::GRAPHICS)).map(|i| i as u32);
+            #[cfg(windows)]
+            let bind_qf: Option<u32> = None;
             let mut qci = vec![vk::DeviceQueueCreateInfo::default().queue_family_index(qf).queue_priorities(&prio)];
             if let Some(b) = bind_qf {
                 qci.push(vk::DeviceQueueCreateInfo::default().queue_family_index(b).queue_priorities(&prio));
@@ -578,14 +622,24 @@ impl Memory {
                 if va_report { dci = dci.push_next(&mut vaf); }
                 instance.create_device(pdev, &dci, None)?
             };
+            #[cfg(unix)]
             let fdx = ash::khr::external_memory_fd::Device::new(&instance, &device);
 
-            if !(sparse_ok && capture_replay) {
+            if !(sparse_ok && (capture_replay || cfg!(windows))) {
                 return Err(Error::Setup("umem needs sparse binding + capture replay (the title windows)".into()));
             }
-            let sparse_queue = match bind_qf {
-                Some(b) => device.get_device_queue(b, 0),
+            #[cfg(unix)]
+            let (sparse_queue, shared_queue) = match bind_qf {
+                Some(b) => (device.get_device_queue(b, 0), false),
                 None => return Err(Error::Setup("no queue family for sparse binds".into())),
+            };
+            #[cfg(windows)]
+            let (sparse_queue, shared_queue) = {
+                let _ = bind_qf;
+                if !qfs[qf as usize].queue_flags.contains(vk::QueueFlags::SPARSE_BINDING) {
+                    return Err(Error::Setup("the graphics queue family cannot bind sparse memory".into()));
+                }
+                (device.get_device_queue(qf, 0), true)
             };
             let order = binds::Order::new(&device)?;
             let mp = instance.get_physical_device_memory_properties(pdev);
@@ -594,18 +648,41 @@ impl Memory {
                 let f = mp.memory_types[i as usize].property_flags;
                 f.contains(want) && !f.intersects(not)
             });
+            #[cfg(unix)]
             let types = [
                 find(F::DEVICE_LOCAL | F::HOST_VISIBLE | F::HOST_COHERENT, F::HOST_CACHED),
                 find(F::HOST_VISIBLE | F::HOST_COHERENT | F::HOST_CACHED, F::DEVICE_LOCAL),
                 find(F::HOST_VISIBLE | F::HOST_COHERENT, F::DEVICE_LOCAL | F::HOST_CACHED),
             ];
+            // Windows: the types a section view can be imported as (all system RAM). VRAM requests get the
+            // write-combined one: nothing CPU-visible can be VRAM at a title address there (no
+            // VK_EXT_map_memory_placed; PHASE0.md), so `Kind::Vram` is system RAM until WP7's replicas.
+            #[cfg(windows)]
+            let types = {
+                let _ = find;
+                let probe = os::Backing::new(1 << 16)?;
+                let hx = ash::ext::external_memory_host::Device::new(&instance, &device);
+                let mut pp = vk::MemoryHostPointerPropertiesEXT::default();
+                let r = (hx.fp().get_memory_host_pointer_properties_ext)(device.handle(),
+                    vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT, probe.master as *const std::ffi::c_void, &mut pp);
+                os::close_fd(probe);
+                r.result()?;
+                let pick = |want: F, not: F| (0..mp.memory_type_count).find(|&i| {
+                    let f = mp.memory_types[i as usize].property_flags;
+                    pp.memory_type_bits & (1 << i) != 0 && f.contains(want) && !f.intersects(not)
+                });
+                let wc = pick(F::HOST_VISIBLE | F::HOST_COHERENT, F::HOST_CACHED | F::DEVICE_COHERENT_AMD);
+                let cached = pick(F::HOST_VISIBLE | F::HOST_COHERENT | F::HOST_CACHED, F::DEVICE_COHERENT_AMD);
+                (cfg.log)(&format!("umem (Windows): title memory is imported system RAM (types: vram->{wc:?}, gtt cached->{cached:?}, gtt wc->{wc:?})"));
+                [wc, cached, wc]
+            };
             let heaps = types.map(|t| t.map(|t| mp.memory_types[t as usize].heap_index).unwrap_or(0));
             let mut p11 = vk::PhysicalDeviceMaintenance3Properties::default();
             let mut p2 = vk::PhysicalDeviceProperties2::default().push_next(&mut p11);
             instance.get_physical_device_properties2(pdev, &mut p2);
             let max_bo = cfg.max_bo.min(p11.max_memory_allocation_size) / PAGE * PAGE;
             Ok(Memory {
-                cfg, _entry: entry, instance, pdev, device, fdx, queue_family: qf, has_budget, capture_replay, sparse_queue, order, device_bias: 0.into(),
+                cfg, _entry: entry, instance, pdev, device, #[cfg(unix)] fdx, queue_family: qf, has_budget, capture_replay, sparse_queue, shared_queue, order, device_bias: 0.into(),
                 types, heaps, max_bo, lookup: Lookup::new(), state: Mutex::new(State::new()), idle: Condvar::new(),
                 held: Default::default(), used: Default::default(),
             })
@@ -717,6 +794,7 @@ impl Memory {
     /// A chunk's Vulkan objects (memory, buffer, device address, dma-buf fd), made without the state lock:
     /// vkAllocateMemory with the export takes ~0.7 ms (stream4 m1-old: `vk new_chunk` 1,177 ms for 1,614 calls
     /// in 5 s of the streaming phase, all inside `held pool_view`). [`Self::enter_chunk`] books it.
+    #[cfg(unix)]
     pub(crate) unsafe fn make_chunk(&self, kind: Kind, size: u64) -> Result<RawChunk> {
         let _t = crate::span!("vk new_chunk");
         let _tag = memreport::tag(["umem chunk vram", "umem chunk gtt", "umem chunk gttwc"][kind.index()]);
@@ -752,11 +830,57 @@ impl Memory {
         Ok(RawChunk { memory, buffer, fd, device_address: da })
     }
 
+    /// Windows (docs/win10/PHASE1.md WP3): the chunk is a pagefile-backed section; its master view is
+    /// imported into Vulkan (`VK_EXT_external_memory_host`, measured in PHASE0*.md: imports of section
+    /// views work, sparse-bound or plain). Every kind is system RAM here: no VRAM is mapped at title
+    /// addresses on Windows (no `VK_EXT_map_memory_placed`); `self.types` holds importable types only.
+    #[cfg(windows)]
+    pub(crate) unsafe fn make_chunk(&self, kind: Kind, size: u64) -> Result<RawChunk> {
+        let _t = crate::span!("vk new_chunk");
+        let _tag = memreport::tag(["umem chunk vram", "umem chunk gtt", "umem chunk gttwc"][kind.index()]);
+        let ty = self.types[kind.index()].ok_or(Error::NoMemoryType(kind))?;
+        let b = os::Backing::new(size)?;
+        let ht = vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT;
+        let mut flags = vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+        let mut imp = vk::ImportMemoryHostPointerInfoEXT::default().handle_type(ht).host_pointer(b.master as *mut std::ffi::c_void);
+        let memory = match self.device.allocate_memory(&vk::MemoryAllocateInfo::default()
+            .allocation_size(size).memory_type_index(ty).push_next(&mut imp).push_next(&mut flags), None) {
+            Ok(m) => m,
+            Err(e) => {
+                os::close_fd(b);
+                return Err(if e == vk::Result::ERROR_OUT_OF_DEVICE_MEMORY || e == vk::Result::ERROR_OUT_OF_HOST_MEMORY
+                    { Error::OutOfMemory(kind) } else { e.into() });
+            }
+        };
+        let mut ext = vk::ExternalMemoryBufferCreateInfo::default().handle_types(ht);
+        use vk::BufferUsageFlags as U;
+        let fail = |e: Error, buffer: vk::Buffer| {
+            if buffer != vk::Buffer::null() { self.device.destroy_buffer(buffer, None); }
+            self.device.free_memory(memory, None);
+            os::close_fd(b);
+            e
+        };
+        let buffer = match self.device.create_buffer(&vk::BufferCreateInfo::default().size(size)
+            .usage(U::TRANSFER_SRC | U::TRANSFER_DST | U::SHADER_DEVICE_ADDRESS | U::STORAGE_BUFFER
+                | U::UNIFORM_BUFFER | U::VERTEX_BUFFER | U::INDEX_BUFFER | U::INDIRECT_BUFFER
+                | U::STORAGE_TEXEL_BUFFER | U::UNIFORM_TEXEL_BUFFER)
+            .push_next(&mut ext), None) {
+            Ok(b) => b,
+            Err(e) => return Err(fail(e.into(), vk::Buffer::null())),
+        };
+        let req = self.device.get_buffer_memory_requirements(buffer);
+        if req.memory_type_bits & (1 << ty) == 0 { return Err(fail(Error::NoMemoryType(kind), buffer)); }
+        if let Err(e) = self.device.bind_buffer_memory(buffer, memory, 0) { return Err(fail(e.into(), buffer)); }
+        let da = self.device.get_buffer_device_address(&vk::BufferDeviceAddressInfo::default().buffer(buffer));
+        Ok(RawChunk { memory, buffer, fd: b, device_address: da })
+    }
+
     /// Frees a chunk made by [`Self::make_chunk`] that was never booked (no mapping, bind or GPU use named it).
     pub(crate) unsafe fn free_raw_chunk(&self, raw: RawChunk) {
-        os::close_fd(raw.fd);
+        // The memory before its backing: on Windows it is an import of the backing's view.
         self.device.destroy_buffer(raw.buffer, None);
         self.device.free_memory(raw.memory, None);
+        os::close_fd(raw.fd);
     }
 
     /// Books a chunk made by [`Self::make_chunk`] (under the state lock).
@@ -909,22 +1033,37 @@ impl Memory {
     /// Window (sparse buffer) covering a title address, created on first use.
     fn window(&self, st: &mut State, idx: u64) -> Result<Window> {
         if let Some(w) = st.windows.get(&idx) { return Ok(*w); }
-        let want = BIAS_REQUEST.wrapping_add(idx << WIN_SHIFT);
-        let mut cap = vk::BufferOpaqueCaptureAddressCreateInfo::default().opaque_capture_address(want);
+        // Linux: every window at `BIAS_REQUEST + its title base` (RADV honours the request), so one bias holds
+        // for all. Windows: each window where the driver puts it; AMD's driver crashes (null read in
+        // amdvlk64.dll) when a sparse buffer asks for an opaque capture address. Nothing needs one bias: a GPU
+        // range never crosses a window (`committed_from` stops at the window's end) and every address comes
+        // from its window (`Window::da`); `device_bias` is then the first window's, for the logs.
+        #[cfg(unix)]
+        let want = Some(BIAS_REQUEST.wrapping_add(idx << WIN_SHIFT));
+        #[cfg(windows)]
+        let want: Option<u64> = None;
+        let mut cap = vk::BufferOpaqueCaptureAddressCreateInfo::default().opaque_capture_address(want.unwrap_or(0));
+        // Windows: the window is bound to imported host memory (os_windows.rs), declared here.
+        let mut ext = vk::ExternalMemoryBufferCreateInfo::default().handle_types(vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT);
         use vk::BufferUsageFlags as U;
-        let buffer = unsafe {
-            self.device.create_buffer(&vk::BufferCreateInfo::default().size(WIN_SIZE)
-                .flags(vk::BufferCreateFlags::SPARSE_BINDING | vk::BufferCreateFlags::SPARSE_RESIDENCY
-                    | vk::BufferCreateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY)
-                .usage(U::TRANSFER_SRC | U::TRANSFER_DST | U::SHADER_DEVICE_ADDRESS | U::STORAGE_BUFFER
-                    | U::UNIFORM_BUFFER | U::VERTEX_BUFFER | U::INDEX_BUFFER | U::INDIRECT_BUFFER)
-                .push_next(&mut cap), None)?
-        };
+        let mut flags = vk::BufferCreateFlags::SPARSE_BINDING | vk::BufferCreateFlags::SPARSE_RESIDENCY;
+        if want.is_some() { flags |= vk::BufferCreateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY; }
+        let mut ci = vk::BufferCreateInfo::default().size(WIN_SIZE).flags(flags)
+            .usage(U::TRANSFER_SRC | U::TRANSFER_DST | U::SHADER_DEVICE_ADDRESS | U::STORAGE_BUFFER
+                | U::UNIFORM_BUFFER | U::VERTEX_BUFFER | U::INDEX_BUFFER | U::INDIRECT_BUFFER);
+        if want.is_some() { ci = ci.push_next(&mut cap); }
+        if cfg!(windows) { ci = ci.push_next(&mut ext); }
+        let buffer = unsafe { self.device.create_buffer(&ci, None)? };
         let da = unsafe { self.device.get_buffer_device_address(&vk::BufferDeviceAddressInfo::default().buffer(buffer)) };
         // RADV adds a constant (its PRT bit) to sparse addresses; it must be the same for all windows.
         let bias = da.wrapping_sub(idx << WIN_SHIFT);
-        let old = self.device_bias.swap(bias, std::sync::atomic::Ordering::Relaxed);
-        if old != 0 && old != bias { return Err(Error::Setup("sparse windows got inconsistent device biases".into())); }
+        #[cfg(unix)]
+        {
+            let old = self.device_bias.swap(bias, std::sync::atomic::Ordering::Relaxed);
+            if old != 0 && old != bias { return Err(Error::Setup("sparse windows got inconsistent device biases".into())); }
+        }
+        #[cfg(windows)]
+        let _ = self.device_bias.compare_exchange(0, bias, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
         let w = Window { buffer, da };
         st.windows.insert(idx, w);
         Ok(w)

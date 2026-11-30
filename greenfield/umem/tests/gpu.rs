@@ -69,8 +69,13 @@ fn views_repoint_unview_decommit_recommit() {
             let mid = h.mem.locate(pool(0) + 8192).unwrap();
             let after = h.mem.locate(pool(0) + 12288).unwrap();
             // (The device address is bias + title address; where the bytes live is the chunk offset.)
+            // Windows: every window has its own address (no one bias, umem lib.rs `window`), so the check
+            // that holds on both is within one window: the device address moves with the title address.
+            #[cfg(unix)]
             assert_eq!(base.device_address, h.mem.device_bias() + pool(0) as u64);
+            #[cfg(unix)]
             assert_eq!(mid.device_address, h.mem.device_bias() + pool(0) as u64 + 8192);
+            assert_eq!(mid.device_address, base.device_address + 8192);
             let at = |a: usize| h.mem.memory_of(a).unwrap().1 - blk.extents[0].memory_offset;
             assert_eq!(at(pool(0)), 3 * 64 * KIB);
             assert_eq!(at(pool(0) + 8192), 7 * 64 * KIB + 4096);

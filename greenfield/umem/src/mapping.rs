@@ -152,7 +152,7 @@ impl Memory {
         };
         let id = st.next_block;
         st.next_block += 1;
-        let fds: Vec<i32> = extents.iter().map(|x| st.chunks[&x.chunk].fd).collect();
+        let fds: Vec<crate::os::Backing> = extents.iter().map(|x| st.chunks[&x.chunk].fd).collect();
         let claim = st.claim(vec![(addr, end)], extents.iter().map(|x| x.chunk).collect());
         drop(held);
         drop(st);
@@ -200,7 +200,7 @@ impl Memory {
     /// Step 2 and 3 of the mapping operations: mmap each piece `(dst, len, chunk, chunk_off, fd)`
     /// read-write (`cpu`; a GPU-only view maps nothing), then enter the ones mapped (in order, up to the
     /// first failure) and drop the claim.
-    fn map_pieces(&self, block: u64, pieces: &[(usize, u64, u32, u64, i32)], claim: Claim, pool: bool, cpu: bool) -> Result<()> {
+    fn map_pieces(&self, block: u64, pieces: &[(usize, u64, u32, u64, crate::os::Backing)], claim: Claim, pool: bool, cpu: bool) -> Result<()> {
         let mut res = Ok(());
         let mut mapped = if cpu { 0 } else { pieces.len() };
         for &(dst, len, _, chunk_off, fd) in pieces.iter().take_while(|_| cpu) {
