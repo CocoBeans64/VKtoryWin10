@@ -209,6 +209,19 @@ Same `umem::Memory` API, a Windows backend:
 - **Done when:** every pipeline of the shader store compiles on this driver (a `vk-store` pass over the store),
   failures listed.
 
+**WP5 status (2026-11-30): done for wave sizes.** `pipejob.rs` asks for a required subgroup size only on the
+stages the device lists in `requiredSubgroupSizeStages` (`SIZED_STAGES`, set in `Dev::from_umem`); elsewhere the
+size is left to the driver, counted and warned once (`UNSIZED_STAGES`). RADV: unchanged. AMD Windows: compute keeps
+its sizes, mesh/task run wave64 on their own (phase 0, test 3). Not done: a `vk-store` pass compiling the whole store
+on this driver (the store is empty until a first run records shaders). Also fixed: `rect-gs` is looked up as
+`rect-gs.exe` on Windows (`shader/tools.rs`).
+
+**Run scripts (2026-11-30):** `tools/win/play.ps1` (run folder, the switches `play.sh` sets, BCPack tables check,
+autopress until the world, `-RunSecs`, `-Extra`) and `tools/win/store-warm.ps1`. Checked without the game:
+both parse, `store-warm.ps1` runs (`vk-store warm` on the empty store, its translator key's database made),
+`victory.exe config` resolves. `VICTORY_BCPACK_TABLES` is a new line of the config (a file the user has; not in the
+repository).
+
 ### M1 runs
 Scripts `tools/win/play.ps1` (store warm-up, then the title, run folder with `log.txt` and `vk.log`, as `play.sh`).
 On the user's go: menus, boat scene, prison cell, 10 minutes each. Measure with the flight recorder and `VKB_LAT`

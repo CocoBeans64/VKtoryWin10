@@ -131,6 +131,9 @@ impl Dev {
             let conservative = m.has_conservative();
             let custom_border = m.has_custom_border_color();
             crate::pipejob::DEPTH_CLIP_EXT.store(m.has_depth_clip_enable(), std::sync::atomic::Ordering::Relaxed);
+            let mut p13 = vk::PhysicalDeviceVulkan13Properties::default();
+            instance.get_physical_device_properties2(phys, &mut vk::PhysicalDeviceProperties2::default().push_next(&mut p13));
+            crate::pipejob::SIZED_STAGES.store(p13.required_subgroup_size_stages.as_raw(), std::sync::atomic::Ordering::Relaxed);
             let depth_bounds = instance.get_physical_device_features(phys).depth_bounds == vk::TRUE;
             Ok(Dev { entry, instance, phys, dev, queue, family, mem, pool, name, limits, m5, min_lod, depth_bounds, conservative, custom_border, keep: Some(m) })
         }

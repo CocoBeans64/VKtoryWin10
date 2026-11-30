@@ -182,7 +182,7 @@ impl Tools {
     /// it every rectangle list quietly draws as triangles, the half-square grid over the screen
     /// (2026-11-27, faces f1: a copied translate-dir without rect-gs). Empty when all are there.
     pub fn missing(&self) -> Vec<String> {
-        let rect = self.translate_dir.with_file_name("rect-gs");
+        let rect = self.rect_gs_path();
         [(&self.translate_dir, "translate-dir (no shader translates)"), (&self.probe, "dxil-probe (no shader translates)"), (&rect, "rect-gs beside translate-dir (rectangle lists would draw as triangles: the half-square grid; copy rect-gs with translate-dir)")]
             .into_iter()
             .filter(|(p, _)| !p.is_file())
@@ -197,6 +197,11 @@ impl Tools {
         let d = self.scratch.join(format!("{}-{}-{what}", std::process::id(), N.fetch_add(1, Relaxed)));
         std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
         Ok(d)
+    }
+
+    /// rect-gs, beside translate-dir (`rect-gs.exe` on Windows).
+    fn rect_gs_path(&self) -> PathBuf {
+        self.translate_dir.with_file_name(format!("rect-gs{}", std::env::consts::EXE_SUFFIX))
     }
 
     /// Removes the scratch folders of processes that are gone (a killed run's): how many.
@@ -622,7 +627,7 @@ impl Tools {
     /// hidden by stages an older tool made.
     pub(super) fn rect_tool(&self) -> &'static str {
         static TOOL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        TOOL.get_or_init(|| std::fs::read(self.translate_dir.with_file_name("rect-gs")).map_or_else(|_| "unknown".into(), |b| blake3::hash(&b).to_hex()[..16].to_owned()))
+        TOOL.get_or_init(|| std::fs::read(self.rect_gs_path()).map_or_else(|_| "unknown".into(), |b| blake3::hash(&b).to_hex()[..16].to_owned()))
     }
 
     /// The rectangle-list geometry stage of vertex shader `vs` with pixel shader `ps`, if memory
@@ -685,7 +690,7 @@ impl Tools {
             None => "-".into(),
         };
         let gs_dxil = dir.join("gs.dxil");
-        let tool = self.translate_dir.with_file_name("rect-gs");
+        let tool = self.rect_gs_path();
         let o = Command::new(&tool).arg(&vs_dxil).arg(&ps_dxil).arg(&gs_dxil).output().map_err(|e| format!("{}: {e}", tool.display()))?;
         if !o.status.success() {
             return Err(format!("rect-gs: {}", String::from_utf8_lossy(&o.stderr).trim()));

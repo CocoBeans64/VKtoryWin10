@@ -23,5 +23,9 @@ Set-VktoryDefault VKTORY_RUNS (Join-Path $env:VKTORY_DATA 'runs')
 # translate-dir.exe, rect-gs.exe here).
 Set-VktoryDefault VKTORY_BIN (Join-Path $env:VKTORY_DATA 'bin\current')
 
+# The BCPack format's constant tables (a file you have; not in the repository: README "BCPack tables",
+# layout at victory-formats bcpack.rs `Tables::parse`). Without it the title's compressed textures fail.
+Set-VktoryDefault VICTORY_BCPACK_TABLES 'D:\path\to\bcpack-tables.bin'
+
 # Parallel jobs for builds and whole-store shader translation. Leave cores free while you measure.
 Set-VktoryDefault VKTORY_JOBS '6'

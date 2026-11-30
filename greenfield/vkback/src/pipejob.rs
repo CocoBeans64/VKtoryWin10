@@ -73,6 +73,27 @@ impl Code {
 pub static WAVES_UNKNOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static WAVE32_STAGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Stages the device takes a required subgroup size for (`requiredSubgroupSizeStages`, set by
+/// `Dev::from_umem`). RADV: every stage vkback asks for. AMD's Windows driver: compute only; there
+/// its mesh and task stages run as wave64 on their own (measured, docs/win10/PHASE0.md test 3),
+/// which is what [`stage_size`] asks of them.
+pub static SIZED_STAGES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+/// Stages that asked for a size the device does not take for them (left to the driver, counted).
+pub static UNSIZED_STAGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// [`stage_size`] where the device takes a size for that stage; else none (counted: asking would
+/// break VUID-VkPipelineShaderStageCreateInfo-pNext-02755).
+fn device_size(st: vk::ShaderStageFlags, size: Option<u32>) -> Option<u32> {
+    let size = size?;
+    if vk::ShaderStageFlags::from_raw(SIZED_STAGES.load(std::sync::atomic::Ordering::Relaxed)).contains(st) {
+        return Some(size);
+    }
+    if UNSIZED_STAGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+        umem::warn(&format!("vkback: the device takes no required subgroup size for {st:?} stages; {size} lanes left to the driver (counted)"));
+    }
+    None
+}
+
 /// The required subgroup size of a stage, 0 lanes = none (`None`).
 /// Mesh and task stages keep 64 lanes: RADV compiles mesh shaders as wave64 anyway
 /// (vkback-descriptors-and-hangs.md, `api_subgroup_size 64`), and the choice below was only
@@ -204,7 +225,7 @@ pub fn make_with(dev: &ash::Device, cache: vk::PipelineCache, job: &Job, extra: 
                 }
             }
         }
-        let mut sizes: Vec<vk::PipelineShaderStageRequiredSubgroupSizeCreateInfo> = job.stages.iter().map(|(st, c, w)| vk::PipelineShaderStageRequiredSubgroupSizeCreateInfo::default().required_subgroup_size(stage_size(*st, *w).unwrap_or(0))).collect();
+        let mut sizes: Vec<vk::PipelineShaderStageRequiredSubgroupSizeCreateInfo> = job.stages.iter().map(|(st, c, w)| vk::PipelineShaderStageRequiredSubgroupSizeCreateInfo::default().required_subgroup_size(device_size(*st, stage_size(*st, *w)).unwrap_or(0))).collect();
         let mut sci = vec![];
         for (((st, _, _), m), sz) in job.stages.iter().zip(&modules).zip(sizes.iter_mut()) {
             let mut ci = vk::PipelineShaderStageCreateInfo::default().stage(*st).module(*m).name(c"main");
