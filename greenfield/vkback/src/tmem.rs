@@ -85,7 +85,7 @@ impl TitleMemory {
 
     /// Collects the CPU writes of (from_seq, to_seq] that hit committed memory.
     pub fn collect_writes(&mut self, scan: &Scan, from_seq: u64, to_seq: u64) -> Result<(u64, usize), String> {
-        use std::os::unix::fs::FileExt;
+        use vicrec::fileat::ReadAt;
         use vicrec::event::{Parsed, Reader};
         let same = std::fs::File::open(scan.folder.join("same.bin")).ok();
         let mut r = Reader::open(&scan.folder.join("events.bin")).map_err(|e| e.to_string())?;

@@ -160,7 +160,7 @@ impl Memory {
         let mut mapped = 0;
         let mut res = Ok(());
         for (x, &fd) in extents.iter().zip(&fds) {
-            if let Err(e) = unsafe { map_fd(fd, x.chunk_off, x.len, addr + x.block_off as usize, prot.bits()) } {
+            if let Err(e) = unsafe { map_fd(fd, x.chunk_off, x.len, addr + x.block_off as usize, prot) } {
                 res = Err(e);
                 break;
             }
@@ -204,7 +204,7 @@ impl Memory {
         let mut res = Ok(());
         let mut mapped = if cpu { 0 } else { pieces.len() };
         for &(dst, len, _, chunk_off, fd) in pieces.iter().take_while(|_| cpu) {
-            if let Err(e) = unsafe { map_fd(fd, chunk_off, len, dst, libc::PROT_READ | libc::PROT_WRITE) } {
+            if let Err(e) = unsafe { map_fd(fd, chunk_off, len, dst, crate::Prot::ReadWrite) } {
                 res = Err(e);
                 break;
             }
@@ -329,7 +329,7 @@ impl Memory {
         let mut res = Ok(());
         for (a, b) in parts {
             let _t = crate::span!("sys mprotect");
-            if unsafe { libc::mprotect(a as *mut _, b - a, prot.bits()) } != 0 {
+            if unsafe { crate::os::protect(a, b - a, prot) }.is_err() {
                 res = Err(os_err());
                 break;
             }
@@ -354,19 +354,11 @@ impl Memory {
             };
             let n = (out.len() - done).min(ms + m.len as usize - a);
             let off = m.chunk_off + (a - ms) as u64;
-            let (base, pre) = (off / PAGE * PAGE, (off % PAGE) as usize);
             let fd = st.chunks[&m.chunk].fd;
             let _t = crate::span!("sys read_backing");
-            // SAFETY: a fresh read-only mapping of our own chunk, unmapped below.
-            let p = unsafe { libc::mmap(std::ptr::null_mut(), n + pre, libc::PROT_READ, libc::MAP_SHARED, fd, base as libc::off_t) };
-            if p == libc::MAP_FAILED {
-                return Err(os_err());
-            }
-            // SAFETY: `n` bytes from `pre` on lie in the mapping just made.
-            unsafe {
-                std::ptr::copy_nonoverlapping((p as *const u8).add(pre), out.as_mut_ptr().add(done), n);
-                libc::munmap(p, n + pre);
-            }
+            let view = crate::os::ReadView::new(fd, off, n)?;
+            // SAFETY: `n` bytes lie in the view just made.
+            unsafe { std::ptr::copy_nonoverlapping(view.ptr(), out.as_mut_ptr().add(done), n) };
             done += n;
         }
         Ok(())

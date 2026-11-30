@@ -310,5 +310,6 @@ fn samplers_len(m: &serde_json::Value) -> u32 {
 mod tools;
 pub use tools::{Containers, Mem, ToolSet, Tools, DB_ERRORS};
 
-#[cfg(test)]
+// Its fake tools are /bin/sh scripts: Linux only.
+#[cfg(all(test, unix))]
 mod tests;

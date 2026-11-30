@@ -101,11 +101,8 @@ pub fn mark_line(present: u64, frame_started: std::time::Instant, rdc: bool) -> 
 /// The wall clock as local `HH:MM:SS.mmm` (what the user sees on the desktop clock).
 pub fn wall_clock() -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    let t = now.as_secs() as libc::time_t;
-    // SAFETY: localtime_r writes only into `tm`.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe { libc::localtime_r(&t, &mut tm) };
-    format!("{:02}:{:02}:{:02}.{:03}", tm.tm_hour, tm.tm_min, tm.tm_sec, now.subsec_millis())
+    let (h, m, s) = crate::sys::local_hms();
+    format!("{h:02}:{m:02}:{s:02}.{:03}", now.subsec_millis())
 }
 
 #[cfg(test)]

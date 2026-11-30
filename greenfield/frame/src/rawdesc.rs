@@ -8,7 +8,7 @@ use crate::snapshot::{self, SparseMemory};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io;
-use std::os::unix::fs::FileExt;
+use vicrec::fileat::ReadAt;
 use vicrec::event::{Parsed, Reader};
 
 /// A slot's 32 bytes at the time of a read.

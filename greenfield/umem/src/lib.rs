@@ -5,6 +5,9 @@
 //! address with `mmap(MAP_FIXED | MAP_SHARED)` of the dma-buf fd, and visible
 //! to the GPU as a `VkBuffer` with a device address. See README.md.
 
+// The Linux backend's device setup is not built on Windows until WP3 (docs/win10/PHASE1.md): what
+// only it calls is unused there.
+#![cfg_attr(windows, allow(dead_code))]
 mod freelist;
 pub mod lookup;
 mod bindlog;
@@ -16,6 +19,7 @@ use std::sync::atomic::Ordering::Relaxed;
 mod binds;
 pub mod switches;
 mod mapping;
+mod os;
 pub mod loud;
 pub mod timeline;
 
@@ -85,12 +89,6 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// CPU protection of a mapping.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Prot { None, Read, ReadWrite }
-impl Prot {
-    fn bits(self) -> i32 {
-        match self { Prot::None => libc::PROT_NONE, Prot::Read => libc::PROT_READ,
-                     Prot::ReadWrite => libc::PROT_READ | libc::PROT_WRITE }
-    }
-}
 
 /// Title addresses the GPU reaches lie below `1 << TITLE_ADDRESS_BITS`: one sparse window (the title
 /// window, window 0) holds them all at device address `bias + title address`, which shaders reach
@@ -433,37 +431,25 @@ pub fn warn(line: &str) {
     }
 }
 
-fn os_err() -> Error { Error::Os(std::io::Error::last_os_error()) }
+pub(crate) fn os_err() -> Error { Error::Os(std::io::Error::last_os_error()) }
 
-unsafe fn map_fd(fd: i32, off: u64, len: u64, at: usize, prot: i32) -> Result<()> {
-    let _t = crate::span!("sys mmap");
-    let p = libc::mmap(at as *mut _, len as usize, prot,
-        libc::MAP_SHARED | libc::MAP_FIXED, fd, off as libc::off_t);
-    if p == libc::MAP_FAILED { return Err(os_err()); }
-    Ok(())
-}
-
-/// Replace `[at, at+len)` by an inaccessible reservation.
-unsafe fn map_none(at: usize, len: u64) {
-    let _t = crate::span!("sys map_none");
-    libc::mmap(at as *mut _, len as usize, libc::PROT_NONE,
-        libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED | libc::MAP_NORESERVE, -1, 0);
-}
-
-/// Reserve address space (PROT_NONE). With `at`, exactly there or fail.
-pub fn reserve(at: Option<usize>, len: u64) -> Result<usize> {
-    let (hint, extra) = match at { Some(a) => (a, libc::MAP_FIXED_NOREPLACE), None => (0, 0) };
-    let p = unsafe {
-        libc::mmap(hint as *mut _, len as usize, libc::PROT_NONE,
-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | extra, -1, 0)
-    };
-    if p == libc::MAP_FAILED { return Err(os_err()); }
-    if let Some(a) = at { if p as usize != a { unsafe { libc::munmap(p, len as usize) }; return Err(Error::Overlap); } }
-    Ok(p as usize)
-}
+pub use os::reserve;
+use os::{map_fd, map_none};
 
 impl Memory {
     pub fn new(cfg: Config) -> Result<Memory> {
+        // The chunks are dma-buf fds mapped with mmap (os.rs); the Windows backend is WP3
+        // (docs/win10/PHASE1.md). Refuse here, before any device is made, rather than fail later.
+        #[cfg(windows)]
+        let _ = cfg;
+        #[cfg(windows)]
+        return Err(Error::Setup("umem: no Windows memory backend yet (docs/win10/PHASE1.md WP3)".into()));
+        #[cfg(unix)]
+        Self::new_unix(cfg)
+    }
+
+    #[cfg(unix)]
+    fn new_unix(cfg: Config) -> Result<Memory> {
         unsafe {
             let entry = ash::Entry::load().map_err(|e| Error::Setup(format!("vulkan loader: {e}")))?;
             let app = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_3);
@@ -768,7 +754,7 @@ impl Memory {
 
     /// Frees a chunk made by [`Self::make_chunk`] that was never booked (no mapping, bind or GPU use named it).
     pub(crate) unsafe fn free_raw_chunk(&self, raw: RawChunk) {
-        libc::close(raw.fd);
+        os::close_fd(raw.fd);
         self.device.destroy_buffer(raw.buffer, None);
         self.device.free_memory(raw.memory, None);
     }
@@ -832,11 +818,10 @@ impl Memory {
         let Some(c) = st.chunks.get(&v.chunk) else { return };
         let len = v.end - s;
         let page = PAGE;
-        let (off, pre) = (v.chunk_off / page * page, (v.chunk_off % page) as usize);
-        let p = unsafe { libc::mmap(std::ptr::null_mut(), len + pre, libc::PROT_READ, libc::MAP_SHARED, c.fd, off as libc::off_t) };
-        if p == libc::MAP_FAILED { st.stats.stale_checks_failed += 1; return; }
-        let now = unsafe { content_hash((p as *const u8).add(pre), len) };
-        unsafe { libc::munmap(p, len + pre) };
+        let _ = page;
+        let Ok(view) = os::ReadView::new(c.fd, v.chunk_off, len) else { st.stats.stale_checks_failed += 1; return };
+        let now = unsafe { content_hash(view.ptr(), len) };
+        drop(view);
         st.stats.stale_checks += 1;
         if now == before { return; }
         // Shown at another address meanwhile (the title may write it there): not a stray write.

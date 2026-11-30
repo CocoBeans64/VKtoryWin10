@@ -13,6 +13,7 @@
 
 pub mod args;
 pub mod event;
+pub mod fileat;
 pub mod memfile;
 pub mod pipeline;
 pub mod regions;

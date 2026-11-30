@@ -6,7 +6,7 @@ use crate::scan::Scan;
 use crate::snapshot::{self, SparseMemory};
 use std::fs::File;
 use std::io;
-use std::os::unix::fs::FileExt;
+use vicrec::fileat::ReadAt;
 use vicrec::event::{Parsed, Reader};
 
 /// Restores `ranges` (start, length). Pages nothing wrote read as zeros.

@@ -9,12 +9,17 @@
 //! anonymous mappings, `MAP_FIXED_NOREPLACE`); the memory layer's dma-buf
 //! BOs can replace it later.
 
+#[cfg(unix)]
 use crate::event::{self, Parsed, Reader};
+#[cfg(unix)]
 use crate::memfile::MemReader;
+#[cfg(unix)]
 use crate::regions::{self, Regions};
 use std::collections::{BTreeMap, HashSet};
 use std::io;
+#[cfg(unix)]
 use std::os::unix::fs::FileExt;
+#[cfg(unix)]
 use std::path::Path;
 
 /// Where title memory lives. Addresses are the title's own.
@@ -94,12 +99,15 @@ const GRANULE: u64 = 0x1_0000;
 /// `PROT_NONE` + `MAP_NORESERVE`; 64 KiB granules become read-write on the
 /// first write.
 #[derive(Default)]
+/// Linux only: the Windows port has no use for capture restores (ROADMAP "Retire the file-capture toolchain").
+#[cfg(unix)]
 pub struct AnonMmap {
     reserved: BTreeMap<u64, u64>,
     committed: HashSet<u64>,
     auto: u64,
 }
 
+#[cfg(unix)]
 impl AnonMmap {
     pub fn new() -> Self {
         Self::default()
@@ -109,6 +117,7 @@ impl AnonMmap {
     }
 }
 
+#[cfg(unix)]
 impl MemoryBackend for AnonMmap {
     fn reserve(&mut self, base: u64, len: u64) -> io::Result<()> {
         // SAFETY: MAP_FIXED_NOREPLACE never replaces an existing mapping.
@@ -324,6 +333,7 @@ pub struct Report {
 
 /// Restores the capture in `folder` into `backend`, applying events up to
 /// the `upto_frames`-th present (`None`: all but the last present).
+#[cfg(unix)]
 pub fn restore(folder: &Path, backend: &mut dyn MemoryBackend, upto_frames: Option<u32>) -> io::Result<Report> {
     let mut rep = Report::default();
     let regs: Regions = regions::load(&folder.join("regions.txt"))?;

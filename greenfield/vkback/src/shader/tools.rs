@@ -205,7 +205,7 @@ impl Tools {
         for e in std::fs::read_dir(&self.scratch).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             let pid = name.split('-').next().and_then(|p| p.parse::<u32>().ok());
-            if pid.is_some_and(|p| !Path::new(&format!("/proc/{p}")).exists()) && std::fs::remove_dir_all(e.path()).is_ok() {
+            if pid.is_some_and(|p| !crate::sys::pid_alive(p)) && std::fs::remove_dir_all(e.path()).is_ok() {
                 n += 1;
             }
         }

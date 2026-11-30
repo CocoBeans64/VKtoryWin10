@@ -12,3 +12,7 @@ libc = "=0.2.191"
 ash = "=0.38.0"
 umem = { path = "../../umem" }
 vkback = { path = "../../vkback" }
+
+[target.'cfg(windows)'.dependencies]
+# vkback in process on Windows (docs/win10/PHASE1.md WP1/WP2): thread and process ids.
+windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }

@@ -59,6 +59,30 @@ Sizes: S < 2 days, M < 1 week, L > 1 week of focused work.
 - `tools/win/build.ps1` (+ `vktory-win.conf`) builds everything into one folder.
 - **Done when:** it builds; `cargo test` of vkback lib, umem (non-GPU), frame, victory-shader, victory-formats pass.
 
+**Status (2026-11-30): done except dxil-probe.**
+- Built natively on Windows (no cargo-xwin): `victory.exe` (profile diag, `diagnostics`), `vkback_unix.dll`,
+  `vk-store.exe`, `translate-dir.exe`, `rect-gs.exe`, all by `tools/win/build.ps1` into `VKTORY_BIN`
+  (config `vktory-win.ps1`, template `tools/win/vktory-win.example.ps1`).
+- **Changed from the plan:** no new `vkback-win` crate. `greenfield/wine/vkback-unix` builds as a Windows DLL too
+  (one source for the entry table); its only Linux-only entries (`OP_CREATE_BO`, `OP_MAP_FD`, `OP_CLOSE_FD`, raw
+  amdgpu test calls) return ENOSYS there, and `__wine_unix_call_funcs` is exported (checked in the DLL's export
+  table).
+- OS layers: `umem/src/os.rs` (mappings, reservations, protection, read views, clock, strict-mode kill; on
+  Windows `Memory::new` refuses to start until WP3), `vkback/src/sys.rs` (clocks, thread CPU time and counters,
+  local time, fault-safe self reads, RenderDoc, pid liveness, data/cache/temp folders), `vicrec/src/fileat.rs`
+  (positional reads). `vkback/src/present/window.rs` puts X11 (Linux) and the title's HWND (Windows) behind one
+  type, which is most of WP4's code; it has not run yet.
+- Fixed on the way: two places decided a process was gone when `/proc/<pid>` was missing, which on Windows would
+  have deleted the files of running processes (`pipejob.rs` cache temps, `shader/tools.rs` scratch folders).
+- Linux-only by nature and gated: capture restore (`vicrec` `AnonMmap`, `restore`, `vicrec-restore`), the
+  PSI / vmstat stall line (says "n/a on Windows"), per-thread fault counters (-1 on Windows), the shader tool
+  tests that fake tools with `/bin/sh` scripts.
+- Tests on Windows: umem 15, frame 10, vkback 132 (2 ignored), victory-core 13, victory-formats 49, xtask 6 pass;
+  victory-shader 296 pass, 43 fail, all of them on-card D3D12 tests that need SM 6.6 (the test executables do not
+  load the Agility SDK; known on this PC, not a regression). Asset policy: ok.
+- **Left:** `tools/win/build-dxil-probe.ps1` is written but not run: it needs CMake (not installed) and a clone
+  of dxil-spirv. `probe.cpp` builds with MSVC now (`_exit` from `<process.h>`).
+
 ### WP2. The bridge in process (S)
 - `crates/victory-hle/src/modules/umem.rs` `load()` and `crates/victory-gpu/src/vklive.rs` `load()` get a Windows
   branch (`VICTORY_VKBACK_DLL`): `LoadLibraryW`, `GetProcAddress("vkback_funcs")`, and a local dispatcher with

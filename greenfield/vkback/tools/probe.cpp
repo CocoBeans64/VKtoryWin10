@@ -3,7 +3,11 @@
 // usage: dxil-probe in.dxil out.spv --user-dwords N --root c:SLOT,s:SLOT,u:SLOT,... [--vkmm] [--ssbo-roots]
 #include "dxil_spirv_c.h"
 #include <cstdint>
+#ifdef _WIN32
+#include <process.h> // _exit
+#else
 #include <unistd.h>
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

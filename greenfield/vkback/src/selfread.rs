@@ -36,10 +36,10 @@ fn on() -> bool {
     *ON.get_or_init(|| std::env::var_os("VKB_FAULT_SITES").is_some_and(|v| v == "1"))
 }
 
+/// Minor and major faults of the calling thread (0 on Windows, which counts none per thread).
 fn faults() -> (u64, u64) {
-    let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
-    unsafe { libc::getrusage(libc::RUSAGE_THREAD, &mut ru) };
-    (ru.ru_minflt as u64, ru.ru_majflt as u64)
+    let c = crate::sys::thread_counters();
+    (c[2].max(0) as u64, c[3].max(0) as u64)
 }
 
 fn measured<R>(s: &Site, f: impl FnOnce() -> R) -> R {
@@ -137,10 +137,7 @@ fn read_self_inner(addr: u64, out: &mut [u8]) -> bool {
     if UMEM.get().is_some_and(|m| !m.cpu_read_ok(addr as usize, out.len() as u64, "vkback live read_self")) {
         return false;
     }
-    let local = libc::iovec { iov_base: out.as_mut_ptr().cast(), iov_len: out.len() };
-    let remote = libc::iovec { iov_base: addr as *mut libc::c_void, iov_len: out.len() };
-    let n = unsafe { libc::process_vm_readv(libc::getpid(), &local, 1, &remote, 1, 0) };
-    if n == out.len() as isize {
+    if crate::sys::read_self_raw(addr, out) {
         return true;
     }
     // umem's own mappings (VRAM, write-combined GTT) are PFN mappings process_vm_readv refuses;
@@ -185,11 +182,29 @@ fn peek_small_inner(addr: u64, out: &mut [u8]) -> bool {
 
 /// A pipe for fault-safe reads of this process's memory ([`peek_small`] has one behind a lock; a
 /// diagnostic thread that reads a lot takes its own, so it never holds the renderer's up).
+/// On Windows `ReadProcessMemory` is fault-safe already and reads every mapping, so no pipe.
+#[cfg(windows)]
+pub(crate) struct Peeker;
+
+#[cfg(windows)]
+impl Peeker {
+    pub(crate) fn new() -> Option<Peeker> {
+        Some(Peeker)
+    }
+
+    /// Reads `out.len()` bytes (at most 32 KiB) at `addr`; false when any of it is not mapped.
+    pub(crate) fn peek(&self, addr: u64, out: &mut [u8]) -> bool {
+        addr != 0 && !out.is_empty() && out.len() <= 32768 && crate::sys::read_self_raw(addr, out)
+    }
+}
+
+#[cfg(unix)]
 pub(crate) struct Peeker {
     r: i32,
     w: i32,
 }
 
+#[cfg(unix)]
 impl Peeker {
     pub(crate) fn new() -> Option<Peeker> {
         let mut fds = [0i32; 2];
@@ -226,6 +241,7 @@ impl Peeker {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Peeker {
     fn drop(&mut self) {
         // SAFETY: the descriptors are this pipe's own.
@@ -236,7 +252,7 @@ impl Drop for Peeker {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::peek_small;
 
