@@ -265,6 +265,13 @@ pipelines lazily, so its log not showing compute translations there proves nothi
 pages on sections (no umem pool), the same crash at the same address: umem's pool emulation on Windows is not the
 cause. Left native-specific: umem's commits of title GPU memory (`commit_range`), and everything else in the HLE.
 
+**Runs 5 and 6 (2026-11-30 20:47, 20:49):** run 5 without the renderer library at all stops after one present (the
+title waits for its GPU), never reaching the crash point: no answer. Run 6 with the renderer but no umem commits and
+no umem pool (`VICTORY_UMEM_COMMITS=0`, `VICTORY_UMEM_POOL=0`: all title memory is plain private memory and
+sections): **the same crash, same address**. umem's Windows backend is ruled out entirely. What is left: what
+VKtory's HLE and renderer answer the title (identical code under Wine), or this title build with VKtory; nothing
+points at the native port so far.
+
 Measurements M1 must produce for D1:
 - remaps per second, and per remap whether its pages were reached in the last N frames by: a shader by address,
   a buffer view / root view, a texture fill, a copy or indirect read (counters at `descjob.rs`, `fill.rs`,

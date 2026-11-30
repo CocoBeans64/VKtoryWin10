@@ -401,6 +401,15 @@ static POOL_CPU_OVER_SLOW: AtomicU64 = AtomicU64::new(0);
 
 /// Whether the page pool is umem's: whenever umem is (`VICTORY_UMEM_POOL=1` was set by every run,
 /// removed).
+/// Whether title GPU memory commits are umem's (xmem.rs `XMemVirtualAlloc`). `VICTORY_UMEM_COMMITS=0`
+/// (diagnostic, fork only, natively). Owner: the Windows port (docs/win10/PHASE1.md, M1). Reason: tell whether
+/// the title's crash at Game Init comes from umem's commits (they are then the private commits the title
+/// asked for; vkback does not see that memory, so pictures are wrong). Removal: once that crash is understood.
+pub(crate) fn commits_enabled() -> bool {
+    static OFF: OnceLock<bool> = OnceLock::new();
+    enabled() && !*OFF.get_or_init(|| std::env::var("VICTORY_UMEM_COMMITS").is_ok_and(|v| v.trim() == "0"))
+}
+
 pub(crate) fn pool_enabled() -> bool {
     // `VICTORY_UMEM_POOL=0` (diagnostic, fork only). Owner: the Windows port (docs/win10/PHASE1.md, M1).
     // Reason: tell whether the title's crash at Game Init comes from umem's pool on Windows (its pages then

@@ -163,7 +163,7 @@ pub extern "system" fn XMemVirtualAlloc(
     // placeholders, never over a private commit as its mmap does under Wine. So a range umem is to back
     // is reserved as a placeholder ([`native_umem_range`] afterwards), and a later commit of the title's
     // inside a range umem backs whole is committed already (a view of umem's): only its protection is set.
-    let native_umem = !on_wine() && super::umem::enabled() && constrained && !placeholder && kind & MEM_COMMIT != 0;
+    let native_umem = !on_wine() && super::umem::commits_enabled() && constrained && !placeholder && kind & MEM_COMMIT != 0;
     let inside_umem = !on_wine() && !base.is_null() && kind & MEM_COMMIT != 0 && in_committed_whole(base as usize, size);
     let (call_kind, call_protect) = if native_umem {
         ((kind & !(MEM_COMMIT | MEM_WRITE_WATCH)) | MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS)
@@ -271,7 +271,7 @@ pub extern "system" fn XMemVirtualAlloc(
 fn commit_whole() -> bool {
     // Natively whenever umem is on (docs/win10/PHASE1.md WP3b): a reservation is a placeholder umem backs
     // whole ([`native_umem_range`]); `VICTORY_INPLACE_COMMIT` stays a Wine switch.
-    static ON: LazyLock<bool> = LazyLock::new(|| super::umem::enabled() || (on_wine() && std::env::var("VICTORY_INPLACE_COMMIT").is_ok_and(|v| v.trim() == "1")));
+    static ON: LazyLock<bool> = LazyLock::new(|| super::umem::commits_enabled() || (on_wine() && std::env::var("VICTORY_INPLACE_COMMIT").is_ok_and(|v| v.trim() == "1")));
     *ON
 }
 
