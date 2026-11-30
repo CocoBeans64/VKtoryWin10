@@ -1,0 +1,96 @@
+device      AMD Radeon RX 6800 XT (Vulkan 1.4.315)
+driver      AMD proprietary driver 26.11.2 (AMD proprietary shader compiler)
+sparse      address space 0x7ff900000000, residencyNonResidentStrict 1, alignedMipSize 0
+host import minImportedHostPointerAlignment 0x1000
+subgroups   32..64 lanes, requiredSubgroupSizeStages COMPUTE
+mesh        maxMeshWorkGroupInvocations 256, maxPreferredMeshWorkGroupInvocations 256, maxMeshOutputVertices 256, prefersLocalInvocationVertexOutput 1, meshOutputPerVertexGranularity 256
+memory      type 0: heap 1 (16368 MiB) DEVICE_LOCAL
+memory      type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT
+memory      type 2: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT
+memory      type 3: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED
+memory      type 4: heap 1 (16368 MiB) DEVICE_LOCAL | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 5: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 6: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 7: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 8: heap 1 (16368 MiB) DEVICE_LOCAL
+memory      type 9: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT
+memory      type 10: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT
+memory      type 11: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED
+memory      type 12: heap 1 (16368 MiB) DEVICE_LOCAL | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 13: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 14: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 15: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+
+== 1. title memory: section views imported and bound twice into a sparse window
+  section of 16 MiB mapped twice: A=0x18f2dc20000 B=0x18f2ec20000
+  PASS CPU: a write through view A reads back through view B
+  HOST_ALLOCATION / section view: types 0xaaaa [type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 3: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED; type 5: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 7: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 9: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 11: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED; type 13: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 15: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD]
+  HOST_ALLOCATION / VirtualAlloc: types 0xaaaa [type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 3: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED; type 5: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 7: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 9: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 11: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED; type 13: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 15: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD]
+  sparse window + HOST_ALLOCATION: features , compatible 
+  HOST_MAPPED_FOREIGN_MEMORY / section view: types 0x2222 [type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 5: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 9: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 13: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD]
+  HOST_MAPPED_FOREIGN_MEMORY / VirtualAlloc: types 0x2222 [type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 5: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 9: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 13: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD]
+  sparse window + HOST_MAPPED_FOREIGN_MEMORY: features , compatible 
+  PASS the driver takes a section view as a host pointer (HOST_ALLOCATION)
+  window 128 GiB at device address 0x300200000: alignment 0x10000, types 0xf [type 0: heap 1 (16368 MiB) DEVICE_LOCAL; type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 2: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT; type 3: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED]
+  PASS a memory type is both importable from the view and bindable into the window
+  using type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT
+  PASS view A is imported as device memory
+  PASS the imported memory is bound at window+X and window+Y (1.840 ms)
+  PASS a GPU fill at window+X is seen by the CPU through views A and B
+  PASS a CPU write through view B is read by a GPU copy at window+Y
+  PASS a compute shader reads by device address at window+X, writes at window+Y; the CPU sees it through view B
+  PASS VRAM (type 0: heap 1 (16368 MiB) DEVICE_LOCAL) bound in the same window
+  PASS view B imported too: its GPU write is seen through view A
+  host-visible VRAM (type 2: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT) maps at 0x18f30c60000 (below 2^37: false)
+
+== 2. cost of vkQueueBindSparse
+  bind granularity 0x10000 (64 KiB); RADV accepts 4 KiB
+  PASS 64 KiB binds possible (every title page remap is a 64 KiB page)
+  VRAM:
+    1 page per call, waited (umem today)         n=1000  mean     559.9 us  p50     810.7  p99     936.3  max    1502.1
+    1 page unbound per call, waited              n=1000  mean     106.4 us  p50     102.0  p99     175.4  max     209.6
+    1 page per call, not waited (call only)      n=1000  mean      22.6 us  p50      12.9  p99      35.0  max    4584.8
+                                                 0.0 ms for the queue to drain
+    64 scattered pages per call, per page        n=10    mean      41.0 us  p50      21.5  p99     215.9  max     215.9
+    1024 scattered pages per call, per page      n=10    mean      83.1 us  p50      38.3  p99     219.3  max     219.3
+    one 64 MiB range per call                    n=10    mean     967.2 us  p50     944.3  p99    1169.6  max    1169.6
+  imported RAM:
+    1 page per call, waited (umem today)         n=1000  mean     137.4 us  p50     135.1  p99     214.7  max     428.3
+    1 page unbound per call, waited              n=1000  mean     231.5 us  p50     197.6  p99     452.0  max     518.8
+    1 page per call, not waited (call only)      n=1000  mean      33.8 us  p50      43.2  p99      73.7  max      92.5
+                                                 0.0 ms for the queue to drain
+    64 scattered pages per call, per page        n=10    mean      51.3 us  p50      45.0  p99     109.8  max     109.8
+    1024 scattered pages per call, per page      n=10    mean      40.8 us  p50      41.4  p99      43.3  max      43.3
+    one 64 MiB range per call                    n=10    mean    2080.6 us  p50    2091.3  p99    2228.7  max    2228.7
+
+== 3. wave sizes the driver picks
+  mesh 32 lanes                      [VERTEX | MESH_EXT] ShaderProperties.gs: subgroup 0 | numUsedVgprs=8, numUsedSgprs=19, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=1024, scratchMemUsageInBytes=0
+  mesh 32 lanes                      [FRAGMENT] ShaderProperties.ps: subgroup 0 | numUsedVgprs=2, numUsedSgprs=8, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  mesh 32 lanes + subgroup sum       [VERTEX | MESH_EXT] ShaderProperties.gs: subgroup 0 | numUsedVgprs=9, numUsedSgprs=19, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=1024, scratchMemUsageInBytes=0
+  mesh 32 lanes + subgroup sum       [FRAGMENT] ShaderProperties.ps: subgroup 0 | numUsedVgprs=2, numUsedSgprs=8, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  mesh 64 lanes                      [VERTEX | MESH_EXT] ShaderProperties.gs: subgroup 0 | numUsedVgprs=8, numUsedSgprs=19, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=1536, scratchMemUsageInBytes=0
+  mesh 64 lanes                      [FRAGMENT] ShaderProperties.ps: subgroup 0 | numUsedVgprs=2, numUsedSgprs=8, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  mesh 64 lanes + subgroup sum       [VERTEX | MESH_EXT] ShaderProperties.gs: subgroup 0 | numUsedVgprs=9, numUsedSgprs=19, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=1536, scratchMemUsageInBytes=0
+  mesh 64 lanes + subgroup sum       [FRAGMENT] ShaderProperties.ps: subgroup 0 | numUsedVgprs=2, numUsedSgprs=8, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  mesh 128 lanes                     [VERTEX | MESH_EXT] ShaderProperties.gs: subgroup 0 | numUsedVgprs=8, numUsedSgprs=19, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=2560, scratchMemUsageInBytes=0
+  mesh 128 lanes                     [FRAGMENT] ShaderProperties.ps: subgroup 0 | numUsedVgprs=2, numUsedSgprs=8, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  mesh 128 lanes + subgroup sum      [VERTEX | MESH_EXT] ShaderProperties.gs: subgroup 0 | numUsedVgprs=9, numUsedSgprs=19, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=2560, scratchMemUsageInBytes=0
+  mesh 128 lanes + subgroup sum      [FRAGMENT] ShaderProperties.ps: subgroup 0 | numUsedVgprs=2, numUsedSgprs=8, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  mesh subgroup sizes the driver reports: [0, 0, 0, 0, 0, 0] (0 = not reported; measured below)
+  ran: compute 64 threads, required None: SubgroupSize {64}, lanes running together {64}
+  ran: compute 64 threads, required Some(32): SubgroupSize {32}, lanes running together {32}
+  PASS compute with a required size of 32 really runs 32 lanes together
+  ran: compute 64 threads, required Some(64): SubgroupSize {64}, lanes running together {64}
+  PASS compute with a required size of 64 really runs 64 lanes together
+  ran: mesh 32 lanes: SubgroupSize {64}, lanes running together {32}
+  ran: mesh 64 lanes: SubgroupSize {64}, lanes running together {64}
+  ran: mesh 128 lanes: SubgroupSize {64}, lanes running together {64}
+  PASS mesh shaders run as wave64 without a required size (what vkback forces on RADV)
+  compute 64 threads, required None  [COMPUTE] ShaderProperties.cs: subgroup 64 | numUsedVgprs=4, numUsedSgprs=12, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  compute 64 threads + sum, required None [COMPUTE] ShaderProperties.cs: subgroup 64 | numUsedVgprs=6, numUsedSgprs=12, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  compute 64 threads + sum, required Some(32) [COMPUTE] ShaderProperties.cs: subgroup 64 | numUsedVgprs=5, numUsedSgprs=12, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  (reported [64] for a required size of 32)
+  compute 64 threads + sum, required Some(64) [COMPUTE] ShaderProperties.cs: subgroup 64 | numUsedVgprs=6, numUsedSgprs=12, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  (reported [64] for a required size of 64)
+
+14 passed, 0 failed
