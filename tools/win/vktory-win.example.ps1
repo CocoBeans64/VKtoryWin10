@@ -26,6 +26,8 @@ Set-VktoryDefault VKTORY_BIN (Join-Path $env:VKTORY_DATA 'bin\current')
 # The BCPack format's constant tables (a file you have; not in the repository: README "BCPack tables",
 # layout at victory-formats bcpack.rs `Tables::parse`). Without it the title's compressed textures fail.
 Set-VktoryDefault VICTORY_BCPACK_TABLES 'D:\path\to\bcpack-tables.bin'
+# D3D12Core.dll 1.614.1 from the Microsoft.Direct3D.D3D12 NuGet package (build\native\bin\x64): play.ps1 puts it in <bin>\D3D12\
+Set-VktoryDefault VKTORY_D3D12CORE 'D:\path\to\D3D12Core.dll'
 
 # Parallel jobs for builds and whole-store shader translation. Leave cores free while you measure.
 Set-VktoryDefault VKTORY_JOBS '6'

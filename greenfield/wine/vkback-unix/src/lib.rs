@@ -345,6 +345,15 @@ extern "C" fn last_error(args: *mut c_void) -> i32 {
 #[no_mangle]
 pub static vkback_entry_count: u32 = LIVE_OP_COUNT as u32;
 
+/// Natively (Windows): whether `addr` is in the gap of one of umem's remaps under way. A view there
+/// is unmapped and mapped again (umem os_windows.rs `replace`); the PE side's fault handler asks this
+/// to wait for it instead of failing the access (victory-gpu watch.rs `came_back`).
+#[cfg(windows)]
+#[no_mangle]
+pub extern "C" fn vkback_umem_remapping(addr: usize) -> bool {
+    umem::remapping(addr)
+}
+
 #[no_mangle]
 pub static __wine_unix_call_funcs: [Entry; LIVE_OP_COUNT] = [
     hello, create_bo, map_fd, close_fd, init, commit, commit_attr, view, unview, decommit, protect,

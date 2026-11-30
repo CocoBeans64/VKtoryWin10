@@ -1,0 +1,13 @@
+$$ cdb script for the M1 crash at Game Init (docs/win10/PHASE1.md, "Crash analysis"): the title's
+$$ program table of `lod_lights` gets a null entry. Logs every program the table filler builds
+$$ (call at image+0x247C823, its result stored at image+0x247C833) and stops on a null one.
+$$ Addresses are for title build b99f876b. Run through tools/win/play.ps1 -Debugger.
+.logopen /t G:\vktory-data\lod-lights.log
+$$ The runtime and the title fault on purpose (page guards, watchdog): only second chances stop.
+sxd av
+sxd gp
+sxd eh
+bu victory_image_b99f876b74d4a77f+0x247C823 ".printf \"build idx=%d obj=%p rcx=%p rdx=%p r8=%p r9=%p s20=%p s28=%p s30=%p\\n\", @r14, poi(@rbp+0xe0), @rcx, @rdx, @r8, @r9, poi(@rsp+0x20), poi(@rsp+0x28), poi(@rsp+0x30); gc"
+bu victory_image_b99f876b74d4a77f+0x247C833 ".if (@rax == 0) {.printf \"NULL program idx=%d\\n\", @r14; r; kb 8} .else {.printf \"  -> %p\\n\", @rax; gc}"
+bl
+g

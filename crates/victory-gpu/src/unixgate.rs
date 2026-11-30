@@ -186,8 +186,26 @@ unsafe fn load_native(dll: &std::path::Path) -> Result<Library, String> {
         let n = *(count as *const u32);
         // Both callers load the same DLL (one module, counted references): the same table.
         ENTRIES.store(n, SeqCst);
+        if let Some(f) = GetProcAddress(m, c"vkback_umem_remapping".as_ptr().cast()) {
+            UMEM_REMAPPING.store(f as usize, SeqCst);
+        }
         Ok(Library { dispatch: in_process, funcs: funcs as u64 })
     }
+}
+
+/// The DLL's `vkback_umem_remapping` (natively; 0 until loaded or under Wine).
+static UMEM_REMAPPING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Natively: whether `addr` is in the gap of a remap umem has under way (its views are unmapped and
+/// mapped again on Windows, umem os_windows.rs `replace`). False under Wine, where the unix side's
+/// `mmap(MAP_FIXED)` leaves no gap, and before the DLL is loaded.
+pub fn umem_remapping(addr: usize) -> bool {
+    let f = UMEM_REMAPPING.load(SeqCst);
+    if f == 0 {
+        return false;
+    }
+    // SAFETY: the DLL's export of this signature (vkback-unix lib.rs); the DLL stays loaded.
+    unsafe { std::mem::transmute::<usize, extern "C" fn(usize) -> bool>(f)(addr) }
 }
 
 /// Whether [`close`] was called.

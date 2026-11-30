@@ -14,6 +14,27 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 
+/// Agility SDK: the Direct3D 12 runtime in `D3D12\` next to the executable
+/// (`D3D12Core.dll` 1.614, from the user's own download of the
+/// Microsoft.Direct3D.D3D12 package) instead of the system's. Only root
+/// signatures go through D3D12 here (`victory-gpu` root.rs), and Windows
+/// 10's in-box runtime refuses the directly indexed heap flags the title's
+/// set (E_INVALIDARG, then a null program at Game Init). Without that
+/// folder, or on a system whose runtime is newer, the system's is used.
+/// Exported by `build.rs`.
+#[cfg(windows)]
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+#[used]
+pub static D3D12SDKVersion: u32 = 614;
+
+/// The folder of [`D3D12SDKVersion`]'s runtime, relative to the executable.
+#[cfg(windows)]
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+#[used]
+pub static D3D12SDKPath: &[u8; 9] = b".\\D3D12\\\0";
+
 #[derive(Parser)]
 #[command(
     name = "victory",

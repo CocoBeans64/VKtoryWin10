@@ -1,0 +1,10 @@
+$$ cdb script, second step of the M1 crash (docs/win10/PHASE1.md): trace inside the program builder
+$$ (image+0x1D65750, called at image+0x247C823) for the build that returns null. Title heap addresses
+$$ repeat from run to run here: the failing effect object was 0xd048d6360 (the first one 0xd0425c4b0).
+$$ Traced three calls deep with call addresses and return values; the debugger then waits. Build b99f876b.
+.logopen /t G:\vktory-data\lod-lights-trace.log
+sxd av
+sxd gp
+sxd eh
+bu victory_image_b99f876b74d4a77f+0x247C823 ".if (poi(@rbp+0xe0) == 0xd048d6360) {.printf \"== traced build idx=%d obj=%p rcx=%p rdx=%p\n\", @r14, poi(@rbp+0xe0), @rcx, @rdx; wt -l 3 -oa -oR} .else {gc}"
+g

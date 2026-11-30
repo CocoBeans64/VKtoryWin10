@@ -8,8 +8,9 @@
 #   -Extra         more switches, NAME=VALUE (each VKB_*/UMEM_*/VICTORY_* switch is documented where it
 #                  is read; the list is greenfield/tools/policy/toggles.txt)
 #   $env:STORE_WARM = '0' skips the shader store's warm step (tools\win\store-warm.ps1)
+#   -Debugger <cdb.exe> [-DebuggerScript <file>]  run victory.exe under cdb (tools/win/lod-lights.dbg)
 # F9 in the game window marks a moment: a "vkback mark N" line in vk.log and the frame as <run>\shot-markN.png.
-param([string]$Bin, [int]$RunSecs = 0, [switch]$NoAutoPress, [string[]]$Extra = @())
+param([string]$Bin, [int]$RunSecs = 0, [switch]$NoAutoPress, [string[]]$Extra = @(), [string]$Debugger = '', [string]$DebuggerScript = '')
 . (Join-Path $PSScriptRoot 'lib.ps1')
 if (-not $Bin) { $Bin = $env:VKTORY_BIN }
 $exe = Join-Path $Bin 'victory.exe'
@@ -22,6 +23,19 @@ $title = Join-Path $env:VKTORY_GAME_DIR $env:VKTORY_TITLE_EXE
 Assert-Present $title 'the title executable (VKTORY_GAME_DIR, VKTORY_TITLE_EXE)'
 if (-not $env:VICTORY_BCPACK_TABLES) { throw 'VICTORY_BCPACK_TABLES is not set (vktory-win.ps1): the title''s compressed textures need it' }
 Assert-Present $env:VICTORY_BCPACK_TABLES 'the BCPack tables (VICTORY_BCPACK_TABLES)'
+# Agility SDK 1.614.1 (apps/victory/src/main.rs): Windows 10's in-box D3D12 refuses the title's root
+# signatures. D3D12Core.dll comes from the user's own Microsoft.Direct3D.D3D12 download (VKTORY_D3D12CORE).
+$coreHash = '8A23D826B25B4329522FF451CB52B7F2B34D7F2913CFEB878371CE8BD765FE2D'
+$core = Join-Path $Bin 'D3D12\D3D12Core.dll'
+if (-not ((Test-Path $core) -and (Get-FileHash $core -Algorithm SHA256).Hash -eq $coreHash)) {
+    if (-not ($env:VKTORY_D3D12CORE -and (Test-Path $env:VKTORY_D3D12CORE) -and
+            (Get-FileHash $env:VKTORY_D3D12CORE -Algorithm SHA256).Hash -eq $coreHash)) {
+        throw 'VKTORY_D3D12CORE (vktory-win.ps1) must name D3D12Core.dll 1.614.1 (Microsoft.Direct3D.D3D12 package, build\native\bin\x64)'
+    }
+    New-Item -ItemType Directory -Force (Split-Path $core) | Out-Null
+    Copy-Item -LiteralPath $env:VKTORY_D3D12CORE -Destination $core -Force
+    Write-Host "D3D12Core.dll 1.614.1 copied to $core"
+}
 
 $D = Join-Path $env:VKTORY_RUNS (Get-Date -Format 'yyyyMMdd-HHmmss')
 New-Item -ItemType Directory -Force $D | Out-Null
@@ -47,8 +61,11 @@ New-Item -ItemType Directory -Force $env:VICTORY_DATA_DIR | Out-Null
 $keys = Join-Path $D 'keys.txt'
 New-Item -ItemType File -Force $keys | Out-Null
 $env:VICTORY_KEYS_FILE = $keys
+# -Extra switches hold for this run only: the shell that ran the script keeps its environment otherwise.
+$restore = @{}
 foreach ($e in $Extra) {
     $k, $v = $e -split '=', 2
+    $restore[$k] = [Environment]::GetEnvironmentVariable($k)
     [Environment]::SetEnvironmentVariable($k, $v)
 }
 Assert-Present $env:VKB_DXIL_PROBE 'dxil-probe.exe (tools\win\build-dxil-probe.ps1)'
@@ -57,7 +74,13 @@ $log = Join-Path $D 'log.txt'
 $build = if (Test-Path $commit) { Get-Content $commit } else { '?' }
 Write-Host "run folder $D (build $build)"
 # Through cmd so stdout and stderr go to one log (as play.sh's 2>&1).
-$p = Start-Process -FilePath $env:ComSpec -ArgumentList '/c', "`"`"$exe`" run `"$title`" --execute > `"$log`" 2>&1`"" -WorkingDirectory $Bin -NoNewWindow -PassThru
+# -Debugger <cdb.exe> [-DebuggerScript <file>]: the same run under cdb (its output goes to log.txt too).
+$prefix = ''
+if ($Debugger) {
+    $prefix = "`"$Debugger`" -g "
+    if ($DebuggerScript) { $prefix += "-c `"`$`$<$DebuggerScript`" " }
+}
+$p = Start-Process -FilePath $env:ComSpec -ArgumentList '/c', "`"$prefix`"$exe`" run `"$title`" --execute > `"$log`" 2>&1`"" -WorkingDirectory $Bin -NoNewWindow -PassThru
 $started = Get-Date
 $pressing = -not $NoAutoPress
 $auto = Join-Path $D 'autopress.txt'
@@ -83,3 +106,4 @@ $p.WaitForExit()
 # On a line of its own: a killed run leaves the last log line cut.
 Add-Content $log "`nEXIT $($p.ExitCode)"
 Write-Host "run ended (exit $($p.ExitCode)); logs in $D"
+foreach ($k in $restore.Keys) { [Environment]::SetEnvironmentVariable($k, $restore[$k]) }

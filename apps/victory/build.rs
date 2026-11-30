@@ -13,5 +13,8 @@ fn main() {
     if target.ends_with("-windows-msvc") {
         println!("cargo:rustc-link-arg-bin=victory=/BASE:0x7FF600000000");
         println!("cargo:rustc-link-arg-bin=victory=/HIGHENTROPYVA");
+        // The Agility SDK's names (src/main.rs), where the D3D12 loader looks.
+        println!("cargo:rustc-link-arg-bin=victory=/EXPORT:D3D12SDKVersion,DATA");
+        println!("cargo:rustc-link-arg-bin=victory=/EXPORT:D3D12SDKPath,DATA");
     }
 }

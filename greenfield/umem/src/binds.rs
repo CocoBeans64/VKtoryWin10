@@ -465,6 +465,19 @@ impl Memory {
     pub(crate) fn send(&self, wait: bool) {
         let o = self.order();
         {
+            // Windows binds on the renderer's queue (`shared_queue`): its lock, taken before
+            // `sending` as a submission does (it holds the queue, then `queue_submit` -> `bind_wait`
+            // -> here). The other order deadlocked a sender holding `sending` against a submitter
+            // holding the queue (M1 freeze after XUserAddAsync, docs/win10/PHASE1.md).
+            let _q = if self.shared_queue && !crate::holds_queue() {
+                if wait {
+                    Some(crate::queue_lock())
+                } else {
+                    match crate::try_queue_lock() { Some(g) => Some(g), None => return }
+                }
+            } else {
+                None
+            };
             let _s = if wait {
                 crate::lockwait::lock(&o.sending).unwrap()
             } else {
@@ -476,9 +489,6 @@ impl Memory {
                 let (sig, svals) = ([o.tl], [b.n]);
                 let mut tsi = vk::TimelineSemaphoreSubmitInfo::default().wait_semaphore_values(&b.wvals).signal_semaphore_values(&svals);
                 let bi = [vk::BindSparseInfo::default().wait_semaphores(&b.waits).buffer_binds(&infos).signal_semaphores(&sig).push_next(&mut tsi)];
-                // Windows binds on the renderer's queue (`shared_queue`): its lock, unless this thread is inside
-                // a submission already (`queue_submit` -> `bind_wait` -> here).
-                let _q = (self.shared_queue && !crate::holds_queue()).then(crate::queue_lock);
                 let r = {
                     let _t = crate::span!("bind flush: vkQueueBindSparse");
                     unsafe { self.device.queue_bind_sparse(self.sparse_queue, &bi, vk::Fence::null()) }

@@ -223,7 +223,7 @@ pub extern "system" fn XMemVirtualAlloc(
     }
     // `VICTORY_UMEM=1`: a buffer object of GPU memory under what Wine committed (every
     // reservation is committed whole then, `commit_whole`). Natively done above ([`native_umem_range`]).
-    if !at.is_null() && !placeholder && constrained && kind & MEM_COMMIT != 0 && !native_umem {
+    if !at.is_null() && !placeholder && constrained && kind & MEM_COMMIT != 0 && on_wine() {
         super::umem::commit_range(asked, protect, false, at as usize, size);
     }
     if whole && !at.is_null() {

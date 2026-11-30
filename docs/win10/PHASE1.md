@@ -284,6 +284,36 @@ built; likely one of its shaders is missing. Next, cheapest first: (1) run this 
 (`0x14247C833`) to see which record yields null and which shader table entry is empty; (3) report upstream with
 these technical identifiers.
 
+**Debugger (cdb, 2026-11-30, `tools/win/debug-lod-lights.ps1`):** a breakpoint on the table filler's call
+(`+0x247C823`) logged every build; the null one (idx 0 of the object at `0xd048d6360`, heap addresses repeat run
+to run) was traced (`wt`): its root signature's serialization, `D3D12SerializeVersionedRootSignature`
+(`victory-gpu` root.rs forwards to the host's `d3d12.dll`), returned **E_INVALIDARG**. Windows 10's in-box D3D12
+runtime does not know the directly indexed heap flags (Belobug #168). **Fix:** the Agility SDK, as in Belobug:
+`victory.exe` exports `D3D12SDKVersion = 614` and `D3D12SDKPath = .\D3D12\` (apps/victory build.rs, main.rs),
+and `play.ps1` puts `D3D12Core.dll` 1.614.1 there (`VKTORY_D3D12CORE`, checked by hash). Only root signatures
+go through D3D12 in VKtory.
+
+**Run 7 (20:11):** Game Init passed, then a freeze at frame 16. A non-invasive cdb attach (`cdb -pv`, `~*kn`):
+the title spins (`monitorx`/`mwaitx`) on a GPU fence; `vkback-live` waits for its timeline in `wait_fresh`
+(`vkWaitSemaphores`, 5 s at a time); `vkback-submit` holds the queue lock and waits for umem's `sending` lock in
+`queue_submit` -> `bind_wait` -> `send`; `umem-binds` holds `sending` and waits for the queue lock. **ABBA
+deadlock** from WP3's shared queue. **Fix:** `binds.rs` `send` takes the queue lock before `sending` (or tries
+it, for `send(false)`), as a submission does.
+
+**Run 8 (20:19):** 256 frames, then a write fault in a DirectStorage worker's copy into a pool page
+(`dstorage.rs` `into_destination`), the page read-write again by the time of the report: the gap of one of
+umem's own remaps (os_windows.rs `replace` unmaps a view and maps its rest again), which the fault handler did not
+know of (umem lives in the DLL; `os::remapping` had no caller). **Fix:** the DLL exports
+`vkback_umem_remapping(addr)`, `unixgate::umem_remapping` reads it, and watch.rs `came_back` waits for the gap
+to end and looks again (`after_umem_gap`).
+
+**Run 9 (20:23, 180 s):** no crash, no freeze of the process: 2048+ frames, up to ~40,000 draws a window,
+thousands of shaders translated, 183 title accesses that waited for a remap. Presents stop at ~95 s while
+the world loads: vkback reports page-mapping copies (`CopyPageMappings`) taking **13-19 s** each. The remap
+path on Windows (a whole view unmapped and mapped again per page, under one lock) is the next problem: the
+case for WP6 (the page table) or for fewer, larger views. Also 7 umem commits refused ("the range is not a
+placeholder"): the allocation stays ordinary memory.
+
 Measurements M1 must produce for D1:
 - remaps per second, and per remap whether its pages were reached in the last N frames by: a shader by address,
   a buffer view / root view, a texture fill, a copy or indirect read (counters at `descjob.rs`, `fill.rs`,

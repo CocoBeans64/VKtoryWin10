@@ -462,12 +462,27 @@ pub fn queue_lock() -> QueueGuard {
     QueueGuard { _g: g }
 }
 
+/// [`queue_lock`] when the lock is free; None when another thread holds it.
+pub(crate) fn try_queue_lock() -> Option<QueueGuard> {
+    let g = match QUEUE.try_lock() {
+        Ok(g) => g,
+        Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return None,
+    };
+    HOLDS_QUEUE.with(|h| h.set(true));
+    Some(QueueGuard { _g: g })
+}
+
 /// Whether this thread holds the device queue's lock.
 pub(crate) fn holds_queue() -> bool {
     HOLDS_QUEUE.with(|h| h.get())
 }
 
 pub use os::reserve;
+/// Windows: whether `addr` is in the gap of a remap under way (`os_windows::remapping`); a fault there
+/// waits and runs again (vkback-unix `vkback_umem_remapping`, victory-gpu watch.rs `came_back`).
+#[cfg(windows)]
+pub use os::remapping;
 use os::{map_fd, map_none};
 
 impl Memory {

@@ -2104,11 +2104,33 @@ fn came_back(at: usize, write: bool) -> bool {
         open(&mut guards(), at, at + 1) != 0 || writable(at)
     };
     let before = changes();
-    if there() || again_after_change(before, there) {
+    if there() || again_after_change(before, there) || after_umem_gap(at, there) {
         MET.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         return true;
     }
     false
+}
+
+/// Natively: umem remaps on its own too (its views are unmapped and mapped again on Windows, umem
+/// os_windows.rs `replace`, without [`title_memory_remapping`]). A fault in the gap of one waits for
+/// it to end (a second at most) and looks again (M1 crash: a DirectStorage copy into a pool page).
+fn after_umem_gap(at: usize, there: impl Fn() -> bool) -> bool {
+    // (A gap that ended since the first look: the page is there now.)
+    if !crate::unixgate::umem_remapping(at) {
+        return there();
+    }
+    let started = std::time::Instant::now();
+    let mut tries = 0u32;
+    while crate::unixgate::umem_remapping(at) && started.elapsed().as_secs() < 1 {
+        tries += 1;
+        if tries < 100 {
+            std::hint::spin_loop();
+        } else {
+            // SAFETY: gives the processor to another thread.
+            unsafe { windows_sys::Win32::System::Threading::Sleep(0) };
+        }
+    }
+    there()
 }
 
 /// Whether `at` is in a committed page of a view that can be read.
