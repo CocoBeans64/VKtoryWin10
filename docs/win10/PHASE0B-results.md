@@ -84,4 +84,19 @@ addresses (close to the t254 directory VKtory had before its flat address model,
 Tests: (a) the stream and chase shaders of test 4 through the table, against the flat window; (b) remap
 correctness with table writes between submissions, no semaphore. Then a choice between the two routes.
 
-Test 7 (validation layer) is still pending: it needs the Vulkan SDK.
+## 7. Under the Khronos validation layer
+
+Vulkan SDK 1.4.363.1, `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`, all six tests (`PROBE_SCALE_GB=1`); raw
+output `phase0-validation-run-2026-11-30.txt`. Same results as without the layer (18 passed, the same 2 failures).
+
+- **One rule broken, and only one:** `VUID-VkBufferCreateInfo-pNext-00920`, once per sparse window created: the
+  window declares `HOST_ALLOCATION` in `VkExternalMemoryBufferCreateInfo`, which
+  `vkGetPhysicalDeviceExternalBufferProperties` does not report for a sparse buffer. This is the caveat already
+  noted in phase 0. Nothing fires on the imports, on sparse binds of imported memory, on the device-address
+  shaders or on the mesh pipelines.
+- Test 5 again with synchronization validation (`VK_KHRONOS_VALIDATION_VALIDATE_SYNC=1`, raw output
+  `phase0-validation-sync-order.txt`): no report at all. Synchronization validation does not follow sparse binds, so
+  it cannot judge the ordering variants. By the spec, sparse binds are not ordered by queue submission order alone,
+  so the no-semaphore failure is our misuse, not the driver's. The second-queue variant (bind waits on a timeline
+  value that the previous copy signals) is valid usage as far as we read the spec; the driver still binds early.
+  That looks like a driver bug, worth a minimal repro for AMD, but the port must not rely on either path.

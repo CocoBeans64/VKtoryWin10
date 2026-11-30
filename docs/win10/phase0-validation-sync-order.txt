@@ -1,0 +1,44 @@
+device      AMD Radeon RX 6800 XT (Vulkan 1.4.315)
+driver      AMD proprietary driver 26.11.2 (AMD proprietary shader compiler)
+sparse      address space 0x7ff900000000, residencyNonResidentStrict 1, alignedMipSize 0
+host import minImportedHostPointerAlignment 0x1000
+subgroups   32..64 lanes, requiredSubgroupSizeStages COMPUTE
+mesh        maxMeshWorkGroupInvocations 256, maxPreferredMeshWorkGroupInvocations 256, maxMeshOutputVertices 256, prefersLocalInvocationVertexOutput 1, meshOutputPerVertexGranularity 256
+memory      type 0: heap 1 (16368 MiB) DEVICE_LOCAL
+memory      type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT
+memory      type 2: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT
+memory      type 3: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED
+memory      type 4: heap 1 (16368 MiB) DEVICE_LOCAL | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 5: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 6: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 7: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 8: heap 1 (16368 MiB) DEVICE_LOCAL
+memory      type 9: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT
+memory      type 10: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT
+memory      type 11: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED
+memory      type 12: heap 1 (16368 MiB) DEVICE_LOCAL | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 13: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 14: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 15: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+
+== 5. remaps ordered by a timeline semaphore, no CPU wait
+Validation Error: [ VUID-VkBufferCreateInfo-pNext-00920 ] | MessageID = 0xa3f6ba5a
+vkCreateBuffer(): pCreateInfo->pNext<VkExternalMemoryBufferCreateInfo>.handleTypes (VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT) is not reported as compatible by vkGetPhysicalDeviceExternalBufferProperties.
+The Vulkan spec states: If the pNext chain includes a VkExternalMemoryBufferCreateInfo structure, its handleTypes member must only contain bits that are also in VkExternalBufferProperties::externalMemoryProperties.compatibleHandleTypes, as returned by vkGetPhysicalDeviceExternalBufferProperties with pExternalBufferInfo->handleType equal to any one of the handle types specified in VkExternalMemoryBufferCreateInfo::handleTypes (https://docs.vulkan.org/spec/latest/chapters/resources.html#VUID-VkBufferCreateInfo-pNext-00920)
+
+  binds on a second queue
+    semaphores, bind queue: queued in 141.6 ms (CPU)
+    first wrong: #1: wanted page 37, read 0x6f; #2: wanted page 74, read 0xde; #3: wanted page 111, read 0x28; #4: wanted page 148, read 0x72; #5: wanted page 185, read 0xe1; #6: wanted page 222, read 0x50
+  FAIL semaphores, bind queue: every copy reads the page bound just before it (11/2000 right)
+    semaphores, bind queue: 325.0 ms for 2000 remaps, 162.5 us per remap (bind + read)
+    semaphores, main queue: queued in 285.1 ms (CPU)
+  PASS semaphores, main queue: every copy reads the page bound just before it (2000/2000 right)
+    semaphores, main queue: 366.2 ms for 2000 remaps, 183.1 us per remap (bind + read)
+    main queue, no semaphore: queued in 76.4 ms (CPU)
+    first wrong: #0: wanted page 0, read 0x4a; #1: wanted page 37, read 0x6f; #2: wanted page 74, read 0x94; #3: wanted page 111, read 0x94; #4: wanted page 148, read 0xb9; #5: wanted page 185, read 0xde
+  FAIL main queue, no semaphore (queue order only): every copy reads the page bound just before it (7/2000 right)
+    main queue, no semaphore (queue order only): 140.7 ms for 2000 remaps, 70.3 us per remap (bind + read)
+  PASS CPU wait after each bind and copy (umem today): every copy reads the page bound just before it (2000/2000 right)
+    CPU wait after each bind and copy (umem today): 463.8 ms for 2000 remaps, 231.9 us per remap (bind + read)
+
+2 passed, 2 failed

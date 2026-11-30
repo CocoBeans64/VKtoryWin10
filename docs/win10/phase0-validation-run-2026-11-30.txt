@@ -1,0 +1,180 @@
+device      AMD Radeon RX 6800 XT (Vulkan 1.4.315)
+driver      AMD proprietary driver 26.11.2 (AMD proprietary shader compiler)
+sparse      address space 0x7ff900000000, residencyNonResidentStrict 1, alignedMipSize 0
+host import minImportedHostPointerAlignment 0x1000
+subgroups   32..64 lanes, requiredSubgroupSizeStages COMPUTE
+mesh        maxMeshWorkGroupInvocations 256, maxPreferredMeshWorkGroupInvocations 256, maxMeshOutputVertices 256, prefersLocalInvocationVertexOutput 1, meshOutputPerVertexGranularity 256
+memory      type 0: heap 1 (16368 MiB) DEVICE_LOCAL
+memory      type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT
+memory      type 2: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT
+memory      type 3: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED
+memory      type 4: heap 1 (16368 MiB) DEVICE_LOCAL | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 5: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 6: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 7: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 8: heap 1 (16368 MiB) DEVICE_LOCAL
+memory      type 9: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT
+memory      type 10: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT
+memory      type 11: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED
+memory      type 12: heap 1 (16368 MiB) DEVICE_LOCAL | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 13: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 14: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+memory      type 15: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD
+
+== 1. title memory: section views imported and bound twice into a sparse window
+  section of 16 MiB mapped twice: A=0x2ed76560000 B=0x2ed77560000
+  PASS CPU: a write through view A reads back through view B
+  HOST_ALLOCATION / section view: types 0xaaaa [type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 3: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED; type 5: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 7: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 9: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 11: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED; type 13: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 15: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD]
+  HOST_ALLOCATION / VirtualAlloc: types 0xaaaa [type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 3: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED; type 5: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 7: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 9: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 11: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED; type 13: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 15: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD]
+  sparse window + HOST_ALLOCATION: features , compatible 
+  HOST_MAPPED_FOREIGN_MEMORY / section view: types 0x2222 [type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 5: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 9: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 13: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD]
+  HOST_MAPPED_FOREIGN_MEMORY / VirtualAlloc: types 0x2222 [type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 5: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD; type 9: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 13: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | DEVICE_COHERENT_AMD | DEVICE_UNCACHED_AMD]
+  sparse window + HOST_MAPPED_FOREIGN_MEMORY: features , compatible 
+  PASS the driver takes a section view as a host pointer (HOST_ALLOCATION)
+Validation Error: [ VUID-VkBufferCreateInfo-pNext-00920 ] | MessageID = 0xa3f6ba5a
+vkCreateBuffer(): pCreateInfo->pNext<VkExternalMemoryBufferCreateInfo>.handleTypes (VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT) is not reported as compatible by vkGetPhysicalDeviceExternalBufferProperties.
+The Vulkan spec states: If the pNext chain includes a VkExternalMemoryBufferCreateInfo structure, its handleTypes member must only contain bits that are also in VkExternalBufferProperties::externalMemoryProperties.compatibleHandleTypes, as returned by vkGetPhysicalDeviceExternalBufferProperties with pExternalBufferInfo->handleType equal to any one of the handle types specified in VkExternalMemoryBufferCreateInfo::handleTypes (https://docs.vulkan.org/spec/latest/chapters/resources.html#VUID-VkBufferCreateInfo-pNext-00920)
+
+  window 128 GiB at device address 0x300300000: alignment 0x10000, types 0xf [type 0: heap 1 (16368 MiB) DEVICE_LOCAL; type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT; type 2: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT; type 3: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT | HOST_CACHED]
+  PASS a memory type is both importable from the view and bindable into the window
+  using type 1: heap 0 (15930 MiB) HOST_VISIBLE | HOST_COHERENT
+  PASS view A is imported as device memory
+  PASS the imported memory is bound at window+X and window+Y (1.916 ms)
+  PASS a GPU fill at window+X is seen by the CPU through views A and B
+  PASS a CPU write through view B is read by a GPU copy at window+Y
+  PASS a compute shader reads by device address at window+X, writes at window+Y; the CPU sees it through view B
+  PASS VRAM (type 0: heap 1 (16368 MiB) DEVICE_LOCAL) bound in the same window
+  PASS view B imported too: its GPU write is seen through view A
+  host-visible VRAM (type 2: heap 1 (16368 MiB) DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT) maps at 0x2ed795e0000 (below 2^37: false)
+
+== 2. cost of vkQueueBindSparse
+Validation Error: [ VUID-VkBufferCreateInfo-pNext-00920 ] | MessageID = 0xa3f6ba5a
+vkCreateBuffer(): pCreateInfo->pNext<VkExternalMemoryBufferCreateInfo>.handleTypes (VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT) is not reported as compatible by vkGetPhysicalDeviceExternalBufferProperties.
+The Vulkan spec states: If the pNext chain includes a VkExternalMemoryBufferCreateInfo structure, its handleTypes member must only contain bits that are also in VkExternalBufferProperties::externalMemoryProperties.compatibleHandleTypes, as returned by vkGetPhysicalDeviceExternalBufferProperties with pExternalBufferInfo->handleType equal to any one of the handle types specified in VkExternalMemoryBufferCreateInfo::handleTypes (https://docs.vulkan.org/spec/latest/chapters/resources.html#VUID-VkBufferCreateInfo-pNext-00920)
+
+  bind granularity 0x10000 (64 KiB); RADV accepts 4 KiB
+  PASS 64 KiB binds possible (every title page remap is a 64 KiB page)
+  VRAM:
+    1 page per call, waited (umem today)         n=1000  mean     596.5 us  p50     842.4  p99     979.6  max    1569.6
+    1 page unbound per call, waited              n=1000  mean     156.8 us  p50     149.3  p99     295.3  max     393.9
+    1 page per call, not waited (call only)      n=1000  mean      34.6 us  p50      22.2  p99      57.3  max    7211.3
+                                                 0.7 ms for the queue to drain
+    64 scattered pages per call, per page        n=10    mean      47.6 us  p50      49.3  p99      50.9  max      50.9
+    1024 scattered pages per call, per page      n=10    mean     214.5 us  p50     255.8  p99     299.4  max     299.4
+    one 64 MiB range per call                    n=10    mean    1279.6 us  p50    1293.0  p99    1349.3  max    1349.3
+  imported RAM:
+    1 page per call, waited (umem today)         n=1000  mean     486.3 us  p50     470.3  p99     636.8  max     691.7
+    1 page unbound per call, waited              n=1000  mean     567.0 us  p50     561.0  p99     784.2  max     832.9
+    1 page per call, not waited (call only)      n=1000  mean     231.6 us  p50     230.8  p99     256.6  max     295.0
+                                                 0.7 ms for the queue to drain
+    64 scattered pages per call, per page        n=10    mean     282.9 us  p50     283.3  p99     289.7  max     289.7
+    1024 scattered pages per call, per page      n=10    mean     312.9 us  p50     315.3  p99     361.9  max     361.9
+    one 64 MiB range per call                    n=10    mean    2521.6 us  p50    2494.0  p99    2818.0  max    2818.0
+
+== 3. wave sizes the driver picks
+  mesh 32 lanes                      [VERTEX | MESH_EXT] ShaderProperties.gs: subgroup 0 | numUsedVgprs=8, numUsedSgprs=19, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=1024, scratchMemUsageInBytes=0
+  mesh 32 lanes                      [FRAGMENT] ShaderProperties.ps: subgroup 0 | numUsedVgprs=2, numUsedSgprs=8, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  mesh 32 lanes + subgroup sum       [VERTEX | MESH_EXT] ShaderProperties.gs: subgroup 0 | numUsedVgprs=9, numUsedSgprs=19, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=1024, scratchMemUsageInBytes=0
+  mesh 32 lanes + subgroup sum       [FRAGMENT] ShaderProperties.ps: subgroup 0 | numUsedVgprs=2, numUsedSgprs=8, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  mesh 64 lanes                      [VERTEX | MESH_EXT] ShaderProperties.gs: subgroup 0 | numUsedVgprs=8, numUsedSgprs=19, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=1536, scratchMemUsageInBytes=0
+  mesh 64 lanes                      [FRAGMENT] ShaderProperties.ps: subgroup 0 | numUsedVgprs=2, numUsedSgprs=8, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  mesh 64 lanes + subgroup sum       [VERTEX | MESH_EXT] ShaderProperties.gs: subgroup 0 | numUsedVgprs=9, numUsedSgprs=19, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=1536, scratchMemUsageInBytes=0
+  mesh 64 lanes + subgroup sum       [FRAGMENT] ShaderProperties.ps: subgroup 0 | numUsedVgprs=2, numUsedSgprs=8, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  mesh 128 lanes                     [VERTEX | MESH_EXT] ShaderProperties.gs: subgroup 0 | numUsedVgprs=8, numUsedSgprs=19, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=2560, scratchMemUsageInBytes=0
+  mesh 128 lanes                     [FRAGMENT] ShaderProperties.ps: subgroup 0 | numUsedVgprs=2, numUsedSgprs=8, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  mesh 128 lanes + subgroup sum      [VERTEX | MESH_EXT] ShaderProperties.gs: subgroup 0 | numUsedVgprs=9, numUsedSgprs=19, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=2560, scratchMemUsageInBytes=0
+  mesh 128 lanes + subgroup sum      [FRAGMENT] ShaderProperties.ps: subgroup 0 | numUsedVgprs=2, numUsedSgprs=8, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  mesh subgroup sizes the driver reports: [0, 0, 0, 0, 0, 0] (0 = not reported; measured below)
+  ran: compute 64 threads, required None: SubgroupSize {64}, lanes running together {64}
+  ran: compute 64 threads, required Some(32): SubgroupSize {32}, lanes running together {32}
+  PASS compute with a required size of 32 really runs 32 lanes together
+  ran: compute 64 threads, required Some(64): SubgroupSize {64}, lanes running together {64}
+  PASS compute with a required size of 64 really runs 64 lanes together
+  ran: mesh 32 lanes: SubgroupSize {64}, lanes running together {32}
+  ran: mesh 64 lanes: SubgroupSize {64}, lanes running together {64}
+  ran: mesh 128 lanes: SubgroupSize {64}, lanes running together {64}
+  PASS mesh shaders run as wave64 without a required size (what vkback forces on RADV)
+  compute 64 threads, required None  [COMPUTE] ShaderProperties.cs: subgroup 64 | numUsedVgprs=4, numUsedSgprs=12, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  compute 64 threads + sum, required None [COMPUTE] ShaderProperties.cs: subgroup 64 | numUsedVgprs=6, numUsedSgprs=12, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  compute 64 threads + sum, required Some(32) [COMPUTE] ShaderProperties.cs: subgroup 64 | numUsedVgprs=5, numUsedSgprs=12, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  (reported [64] for a required size of 32)
+  compute 64 threads + sum, required Some(64) [COMPUTE] ShaderProperties.cs: subgroup 64 | numUsedVgprs=6, numUsedSgprs=12, ldsSizePerLocalWorkGroup=65536, ldsUsageSizeInBytes=0, scratchMemUsageInBytes=0
+  (reported [64] for a required size of 64)
+
+== 4. shader read speed through the window, by backing
+Validation Error: [ VUID-VkBufferCreateInfo-pNext-00920 ] | MessageID = 0xa3f6ba5a
+vkCreateBuffer(): pCreateInfo->pNext<VkExternalMemoryBufferCreateInfo>.handleTypes (VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT) is not reported as compatible by vkGetPhysicalDeviceExternalBufferProperties.
+The Vulkan spec states: If the pNext chain includes a VkExternalMemoryBufferCreateInfo structure, its handleTypes member must only contain bits that are also in VkExternalBufferProperties::externalMemoryProperties.compatibleHandleTypes, as returned by vkGetPhysicalDeviceExternalBufferProperties with pExternalBufferInfo->handleType equal to any one of the handle types specified in VkExternalMemoryBufferCreateInfo::handleTypes (https://docs.vulkan.org/spec/latest/chapters/resources.html#VUID-VkBufferCreateInfo-pNext-00920)
+
+  backing                                                                   stream GB/s    chase us/step
+  VRAM, plain buffer (baseline)                                                   805.5             8.29
+  VRAM in the window (type 0)                                                     805.7             8.26
+  ReBAR VRAM in the window (type 2)                                               805.8             8.29
+  imported section, type 1 HOST_VISIBLE | HOST_COHERENT                            28.8           468.53
+  imported section, type 3 HOST_VISIBLE | HOST_COHERENT | HOST_CACHED              28.8           470.38
+  (RADV, RX 9070 XT, umem README: VRAM 313 GB/s / 13.9 us; GTT cached 26.3 GB/s / 634 us)
+
+== 5. remaps ordered by a timeline semaphore, no CPU wait
+Validation Error: [ VUID-VkBufferCreateInfo-pNext-00920 ] | MessageID = 0xa3f6ba5a
+vkCreateBuffer(): pCreateInfo->pNext<VkExternalMemoryBufferCreateInfo>.handleTypes (VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT) is not reported as compatible by vkGetPhysicalDeviceExternalBufferProperties.
+The Vulkan spec states: If the pNext chain includes a VkExternalMemoryBufferCreateInfo structure, its handleTypes member must only contain bits that are also in VkExternalBufferProperties::externalMemoryProperties.compatibleHandleTypes, as returned by vkGetPhysicalDeviceExternalBufferProperties with pExternalBufferInfo->handleType equal to any one of the handle types specified in VkExternalMemoryBufferCreateInfo::handleTypes (https://docs.vulkan.org/spec/latest/chapters/resources.html#VUID-VkBufferCreateInfo-pNext-00920)
+
+  binds on a second queue
+    semaphores, bind queue: queued in 159.2 ms (CPU)
+    first wrong: #1: wanted page 37, read 0x6f; #2: wanted page 74, read 0xde; #3: wanted page 111, read 0x72; #4: wanted page 148, read 0xbc; #5: wanted page 185, read 0x2b; #6: wanted page 222, read 0xbf
+  FAIL semaphores, bind queue: every copy reads the page bound just before it (8/2000 right)
+    semaphores, bind queue: 391.3 ms for 2000 remaps, 195.7 us per remap (bind + read)
+    semaphores, main queue: queued in 307.4 ms (CPU)
+  PASS semaphores, main queue: every copy reads the page bound just before it (2000/2000 right)
+    semaphores, main queue: 388.0 ms for 2000 remaps, 194.0 us per remap (bind + read)
+    main queue, no semaphore: queued in 70.4 ms (CPU)
+    first wrong: #0: wanted page 0, read 0x6f; #1: wanted page 37, read 0x6f; #2: wanted page 74, read 0x94; #3: wanted page 111, read 0xb9; #4: wanted page 148, read 0xb9; #5: wanted page 185, read 0xde
+  FAIL main queue, no semaphore (queue order only): every copy reads the page bound just before it (7/2000 right)
+    main queue, no semaphore (queue order only): 136.9 ms for 2000 remaps, 68.4 us per remap (bind + read)
+  PASS CPU wait after each bind and copy (umem today): every copy reads the page bound just before it (2000/2000 right)
+    CPU wait after each bind and copy (umem today): 509.0 ms for 2000 remaps, 254.5 us per remap (bind + read)
+
+== 6. the route at the game's size
+  target 1 GiB (asked 1 GiB, 21 GiB RAM free); maxMemoryAllocationCount 4294967295
+Validation Error: [ VUID-VkBufferCreateInfo-pNext-00920 ] | MessageID = 0xa3f6ba5a
+vkCreateBuffer(): pCreateInfo->pNext<VkExternalMemoryBufferCreateInfo>.handleTypes (VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT) is not reported as compatible by vkGetPhysicalDeviceExternalBufferProperties.
+The Vulkan spec states: If the pNext chain includes a VkExternalMemoryBufferCreateInfo structure, its handleTypes member must only contain bits that are also in VkExternalBufferProperties::externalMemoryProperties.compatibleHandleTypes, as returned by vkGetPhysicalDeviceExternalBufferProperties with pExternalBufferInfo->handleType equal to any one of the handle types specified in VkExternalMemoryBufferCreateInfo::handleTypes (https://docs.vulkan.org/spec/latest/chapters/resources.html#VUID-VkBufferCreateInfo-pNext-00920)
+
+    import of one 64 KiB page                    n=256   mean     173.6 us  p50     166.7  p99     241.9  max     322.1
+    free of 256 such imports: 57.53 ms
+  PASS 1024 MiB imported as 256 chunks of 4 MiB
+    pages backed (touch) 0.19 s, imports 0.36 s in total
+    import of one chunk                          n=256   mean    1423.6 us  p50    1434.0  p99    1827.8  max    2076.0
+  PASS all of it bound as chunk ranges (on: true) in 1.2 ms
+Validation Error: [ VUID-VkBufferCreateInfo-pNext-00920 ] | MessageID = 0xa3f6ba5a
+vkCreateBuffer(): pCreateInfo->pNext<VkExternalMemoryBufferCreateInfo>.handleTypes (VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT) is not reported as compatible by vkGetPhysicalDeviceExternalBufferProperties.
+The Vulkan spec states: If the pNext chain includes a VkExternalMemoryBufferCreateInfo structure, its handleTypes member must only contain bits that are also in VkExternalBufferProperties::externalMemoryProperties.compatibleHandleTypes, as returned by vkGetPhysicalDeviceExternalBufferProperties with pExternalBufferInfo->handleType equal to any one of the handle types specified in VkExternalMemoryBufferCreateInfo::handleTypes (https://docs.vulkan.org/spec/latest/chapters/resources.html#VUID-VkBufferCreateInfo-pNext-00920)
+
+    churn A test-2-like: 4 GiB area, memory in order, binds only   25088 ops:   406.2 us per op
+Validation Error: [ VUID-VkBufferCreateInfo-pNext-00920 ] | MessageID = 0xa3f6ba5a
+vkCreateBuffer(): pCreateInfo->pNext<VkExternalMemoryBufferCreateInfo>.handleTypes (VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT) is not reported as compatible by vkGetPhysicalDeviceExternalBufferProperties.
+The Vulkan spec states: If the pNext chain includes a VkExternalMemoryBufferCreateInfo structure, its handleTypes member must only contain bits that are also in VkExternalBufferProperties::externalMemoryProperties.compatibleHandleTypes, as returned by vkGetPhysicalDeviceExternalBufferProperties with pExternalBufferInfo->handleType equal to any one of the handle types specified in VkExternalMemoryBufferCreateInfo::handleTypes (https://docs.vulkan.org/spec/latest/chapters/resources.html#VUID-VkBufferCreateInfo-pNext-00920)
+
+    churn B + memory pages at random                               25088 ops:   415.8 us per op
+Validation Error: [ VUID-VkBufferCreateInfo-pNext-00920 ] | MessageID = 0xa3f6ba5a
+vkCreateBuffer(): pCreateInfo->pNext<VkExternalMemoryBufferCreateInfo>.handleTypes (VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT) is not reported as compatible by vkGetPhysicalDeviceExternalBufferProperties.
+The Vulkan spec states: If the pNext chain includes a VkExternalMemoryBufferCreateInfo structure, its handleTypes member must only contain bits that are also in VkExternalBufferProperties::externalMemoryProperties.compatibleHandleTypes, as returned by vkGetPhysicalDeviceExternalBufferProperties with pExternalBufferInfo->handleType equal to any one of the handle types specified in VkExternalMemoryBufferCreateInfo::handleTypes (https://docs.vulkan.org/spec/latest/chapters/resources.html#VUID-VkBufferCreateInfo-pNext-00920)
+
+    churn C + slots at random over 16 GiB at +64 GiB               25088 ops:   481.7 us per op
+Validation Error: [ VUID-VkBufferCreateInfo-pNext-00920 ] | MessageID = 0xa3f6ba5a
+vkCreateBuffer(): pCreateInfo->pNext<VkExternalMemoryBufferCreateInfo>.handleTypes (VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT) is not reported as compatible by vkGetPhysicalDeviceExternalBufferProperties.
+The Vulkan spec states: If the pNext chain includes a VkExternalMemoryBufferCreateInfo structure, its handleTypes member must only contain bits that are also in VkExternalBufferProperties::externalMemoryProperties.compatibleHandleTypes, as returned by vkGetPhysicalDeviceExternalBufferProperties with pExternalBufferInfo->handleType equal to any one of the handle types specified in VkExternalMemoryBufferCreateInfo::handleTypes (https://docs.vulkan.org/spec/latest/chapters/resources.html#VUID-VkBufferCreateInfo-pNext-00920)
+
+    churn D + every batch hidden again (null unbinds)              25088 ops:   168.1 us per op
+Validation Error: [ VUID-VkBufferCreateInfo-pNext-00920 ] | MessageID = 0xa3f6ba5a
+(Warning - This VUID has now been reported 10 times, which is the duplicate_message_limit value, this will be the last time reporting it).
+vkCreateBuffer(): pCreateInfo->pNext<VkExternalMemoryBufferCreateInfo>.handleTypes (VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT) is not reported as compatible by vkGetPhysicalDeviceExternalBufferProperties.
+The Vulkan spec states: If the pNext chain includes a VkExternalMemoryBufferCreateInfo structure, its handleTypes member must only contain bits that are also in VkExternalBufferProperties::externalMemoryProperties.compatibleHandleTypes, as returned by vkGetPhysicalDeviceExternalBufferProperties with pExternalBufferInfo->handleType equal to any one of the handle types specified in VkExternalMemoryBufferCreateInfo::handleTypes (https://docs.vulkan.org/spec/latest/chapters/resources.html#VUID-VkBufferCreateInfo-pNext-00920)
+
+    churn E = D + timeline semaphore per call (the game's order)   25088 ops:   171.3 us per op
+    churn F = D, hidden by binding a dummy page instead of null    25088 ops:   219.3 us per op
+    churn G = F + timeline semaphore per call                      25088 ops:   225.2 us per op
+    projected for a boat run (~1.12M ops) the game's way (E): 192 s of bind work (RADV in game: ~37 s)
+    freeing everything: 0.24 s
+
+18 passed, 2 failed
