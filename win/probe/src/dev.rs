@@ -45,6 +45,10 @@ pub struct Dev {
     pub pdev: vk::PhysicalDevice,
     pub device: ash::Device,
     pub queue: vk::Queue,
+    /// A second queue of the same family for binds (the main queue if the family has one queue).
+    pub bind_queue: vk::Queue,
+    pub timestamp_ns: f64,
+    pub max_allocations: u32,
     pub mem: vk::PhysicalDeviceMemoryProperties,
     pub host: ash::ext::external_memory_host::Device,
     pub pexe: ash::khr::pipeline_executable_properties::Device,
@@ -105,6 +109,7 @@ impl Dev {
             .vertex_pipeline_stores_and_atomics(core.vertex_pipeline_stores_and_atomics == vk::TRUE);
         let mut e12 = vk::PhysicalDeviceVulkan12Features::default()
             .buffer_device_address(true)
+            .timeline_semaphore(true)
             .buffer_device_address_capture_replay(s12.buffer_device_address_capture_replay == vk::TRUE);
         let mut e13 = vk::PhysicalDeviceVulkan13Features::default().dynamic_rendering(true).subgroup_size_control(true);
         let mut emesh = vk::PhysicalDeviceMeshShaderFeaturesEXT::default().mesh_shader(true);
@@ -114,8 +119,9 @@ impl Dev {
             ash::ext::mesh_shader::NAME.as_ptr(),
             ash::khr::pipeline_executable_properties::NAME.as_ptr(),
         ];
-        let prio = [1.0f32];
-        let q = [vk::DeviceQueueCreateInfo::default().queue_family_index(family).queue_priorities(&prio)];
+        let nq = fams[family as usize].queue_count.min(2) as usize;
+        let prio = [1.0f32; 2];
+        let q = [vk::DeviceQueueCreateInfo::default().queue_family_index(family).queue_priorities(&prio[..nq])];
         let ci = vk::DeviceCreateInfo::default()
             .queue_create_infos(&q)
             .enabled_extension_names(&exts)
@@ -126,6 +132,8 @@ impl Dev {
             .push_next(&mut epexe);
         let device = unsafe { instance.create_device(pdev, &ci, None)? };
         let queue = unsafe { device.get_device_queue(family, 0) };
+        let bind_queue = unsafe { device.get_device_queue(family, (nq - 1) as u32) };
+        let limits = unsafe { instance.get_physical_device_properties(pdev) }.limits;
         let mem = unsafe { instance.get_physical_device_memory_properties(pdev) };
         let host = ash::ext::external_memory_host::Device::new(&instance, &device);
         let pexe = ash::khr::pipeline_executable_properties::Device::new(&instance, &device);
@@ -137,7 +145,16 @@ impl Dev {
             )?
         };
         let fence = unsafe { device.create_fence(&vk::FenceCreateInfo::default(), None)? };
-        Ok(Dev { _entry: entry, instance, pdev, device, queue, mem, host, pexe, meshx, pool, fence })
+        Ok(Dev {
+            _entry: entry,
+            instance,
+            pdev,
+            device,
+            queue,
+            bind_queue,
+            timestamp_ns: limits.timestamp_period as f64,
+            max_allocations: limits.max_memory_allocation_count,
+            mem, host, pexe, meshx, pool, fence })
     }
 
     /// Driver, limits and the properties the port depends on.
@@ -249,10 +266,101 @@ impl Dev {
         Ok(el)
     }
 
-    /// Waits for everything queued so far.
+    /// Waits for everything queued so far, on both queues.
     pub fn idle(&self) -> R<()> {
-        unsafe { self.device.queue_wait_idle(self.queue)? };
+        unsafe {
+            self.device.queue_wait_idle(self.queue)?;
+            self.device.queue_wait_idle(self.bind_queue)?;
+        }
         Ok(())
+    }
+
+    pub fn timeline(&self) -> R<vk::Semaphore> {
+        let mut t = vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE).initial_value(0);
+        Ok(unsafe { self.device.create_semaphore(&vk::SemaphoreCreateInfo::default().push_next(&mut t), None)? })
+    }
+
+    pub fn wait_value(&self, sem: vk::Semaphore, value: u64) -> R<()> {
+        let (s, v) = ([sem], [value]);
+        unsafe { self.device.wait_semaphores(&vk::SemaphoreWaitInfo::default().semaphores(&s).values(&v), u64::MAX)? };
+        Ok(())
+    }
+
+    /// A bind on `queue` that waits for `sem >= wait` (0: none) and signals `sem = signal`; no CPU wait.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bind_async(&self, queue: vk::Queue, buf: vk::Buffer, binds: &[vk::SparseMemoryBind], sem: vk::Semaphore, wait: u64, signal: u64) -> R<()> {
+        let info = [vk::SparseBufferMemoryBindInfo::default().buffer(buf).binds(binds)];
+        let (ws, wv, ss, sv) = ([sem], [wait], [sem], [signal]);
+        let mut tl = vk::TimelineSemaphoreSubmitInfo::default().signal_semaphore_values(&sv);
+        let mut bi = vk::BindSparseInfo::default().buffer_binds(&info).signal_semaphores(&ss);
+        if wait != 0 {
+            tl = tl.wait_semaphore_values(&wv);
+            bi = bi.wait_semaphores(&ws);
+        }
+        unsafe { self.device.queue_bind_sparse(queue, &[bi.push_next(&mut tl)], vk::Fence::null())? };
+        Ok(())
+    }
+
+    /// Submits a recorded `cb` on the main queue, waiting for `sem >= wait` and signalling `sem = signal`.
+    pub fn submit_async(&self, cb: vk::CommandBuffer, sem: vk::Semaphore, wait: u64, signal: u64) -> R<()> {
+        let (cbs, ws, wv, ss, sv) = ([cb], [sem], [wait], [sem], [signal]);
+        let stages = [vk::PipelineStageFlags::ALL_COMMANDS];
+        let mut tl = vk::TimelineSemaphoreSubmitInfo::default().wait_semaphore_values(&wv).signal_semaphore_values(&sv);
+        let si = vk::SubmitInfo::default()
+            .command_buffers(&cbs)
+            .wait_semaphores(&ws)
+            .wait_dst_stage_mask(&stages)
+            .signal_semaphores(&ss)
+            .push_next(&mut tl);
+        unsafe { self.device.queue_submit(self.queue, &[si], vk::Fence::null())? };
+        Ok(())
+    }
+
+    /// Records a reusable command buffer with `f`.
+    pub fn record(&self, f: impl FnOnce(vk::CommandBuffer)) -> R<vk::CommandBuffer> {
+        unsafe {
+            let cb = self.device.allocate_command_buffers(
+                &vk::CommandBufferAllocateInfo::default().command_pool(self.pool).level(vk::CommandBufferLevel::PRIMARY).command_buffer_count(1),
+            )?[0];
+            self.device.begin_command_buffer(cb, &vk::CommandBufferBeginInfo::default())?;
+            f(cb);
+            self.device.end_command_buffer(cb)?;
+            Ok(cb)
+        }
+    }
+
+    pub fn free_cbs(&self, cbs: &[vk::CommandBuffer]) {
+        unsafe { self.device.free_command_buffers(self.pool, cbs) };
+    }
+
+    /// Submits a recorded `cb` and waits for it with the fence.
+    pub fn run_cb(&self, cb: vk::CommandBuffer) -> R<()> {
+        let cbs = [cb];
+        unsafe {
+            self.device.queue_submit(self.queue, &[vk::SubmitInfo::default().command_buffers(&cbs)], self.fence)?;
+            self.device.wait_for_fences(&[self.fence], true, u64::MAX)?;
+            self.device.reset_fences(&[self.fence])?;
+        }
+        Ok(())
+    }
+
+    /// GPU time of what `f` records, from two timestamps, in milliseconds.
+    pub fn gpu_ms(&self, f: impl FnOnce(vk::CommandBuffer)) -> R<f64> {
+        let qp = unsafe {
+            self.device.create_query_pool(&vk::QueryPoolCreateInfo::default().query_type(vk::QueryType::TIMESTAMP).query_count(2), None)?
+        };
+        self.submit(|cb| unsafe {
+            self.device.cmd_reset_query_pool(cb, qp, 0, 2);
+            self.device.cmd_write_timestamp(cb, vk::PipelineStageFlags::TOP_OF_PIPE, qp, 0);
+            f(cb);
+            self.device.cmd_write_timestamp(cb, vk::PipelineStageFlags::BOTTOM_OF_PIPE, qp, 1);
+        })?;
+        let mut t = [0u64; 2];
+        unsafe {
+            self.device.get_query_pool_results(qp, 0, &mut t, vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT)?;
+            self.device.destroy_query_pool(qp, None);
+        }
+        Ok((t[1] - t[0]) as f64 * self.timestamp_ns / 1e6)
     }
 
     /// Records with `f`, submits and waits.

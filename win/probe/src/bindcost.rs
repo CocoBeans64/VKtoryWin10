@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 const MEM: u64 = 64 << 20;
 const CALLS: usize = 1000;
 
-fn stats(label: &str, mut t: Vec<Duration>) {
+pub fn stats(label: &str, mut t: Vec<Duration>) {
     t.sort();
     let us = |d: Duration| d.as_secs_f64() * 1e6;
     let mean = t.iter().map(|&d| us(d)).sum::<f64>() / t.len() as f64;

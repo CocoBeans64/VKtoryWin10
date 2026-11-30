@@ -6,10 +6,11 @@ use crate::dev::R;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Memory::{
-    CreateFileMappingW, MapViewOfFile3, UnmapViewOfFile, VirtualAlloc, VirtualAlloc2, VirtualFree,
+    CreateFileMappingW, MapViewOfFile, MapViewOfFile3, FILE_MAP_ALL_ACCESS, UnmapViewOfFile, VirtualAlloc, VirtualAlloc2, VirtualFree,
     MEMORY_MAPPED_VIEW_ADDRESS, MEM_COMMIT, MEM_PRESERVE_PLACEHOLDER, MEM_RELEASE, MEM_REPLACE_PLACEHOLDER,
     MEM_RESERVE, MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, PAGE_READWRITE,
 };
+use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 fn last(what: &str) -> Box<dyn std::error::Error> {
@@ -62,6 +63,56 @@ impl Drop for Views {
             CloseHandle(self.section);
         }
     }
+}
+
+/// One section of `len` bytes mapped once (a title physical-page allocation as the HLE backs it).
+pub struct Section {
+    handle: HANDLE,
+    pub p: *mut u8,
+}
+
+impl Section {
+    pub fn new(len: usize) -> R<Section> {
+        unsafe {
+            let handle =
+                CreateFileMappingW(INVALID_HANDLE_VALUE, null(), PAGE_READWRITE, (len as u64 >> 32) as u32, len as u32, null());
+            if handle.is_null() {
+                return Err(last("CreateFileMappingW"));
+            }
+            let v = MapViewOfFile(handle, FILE_MAP_ALL_ACCESS, 0, 0, len);
+            if v.Value.is_null() {
+                CloseHandle(handle);
+                return Err(last("MapViewOfFile"));
+            }
+            Ok(Section { handle, p: v.Value.cast() })
+        }
+    }
+
+    /// Writes one word per 4 KiB page, so every page is backed.
+    pub fn touch(&self, len: usize) {
+        for off in (0..len).step_by(4096) {
+            wr(self.p, off, 0);
+        }
+    }
+}
+
+impl Drop for Section {
+    fn drop(&mut self) {
+        unsafe {
+            UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: self.p.cast() });
+            CloseHandle(self.handle);
+        }
+    }
+}
+
+/// Free physical memory in bytes.
+pub fn free_ram() -> u64 {
+    let mut s: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    s.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    if unsafe { GlobalMemoryStatusEx(&mut s) } == 0 {
+        return 0;
+    }
+    s.ullAvailPhys
 }
 
 /// Plain committed memory (what a title heap is when no section backs it).
