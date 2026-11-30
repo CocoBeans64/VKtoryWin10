@@ -402,7 +402,11 @@ static POOL_CPU_OVER_SLOW: AtomicU64 = AtomicU64::new(0);
 /// Whether the page pool is umem's: whenever umem is (`VICTORY_UMEM_POOL=1` was set by every run,
 /// removed).
 pub(crate) fn pool_enabled() -> bool {
-    enabled()
+    // `VICTORY_UMEM_POOL=0` (diagnostic, fork only). Owner: the Windows port (docs/win10/PHASE1.md, M1).
+    // Reason: tell whether the title's crash at Game Init comes from umem's pool on Windows (its pages then
+    // stay on sections, as without umem). Removal: once that crash is understood.
+    static OFF: OnceLock<bool> = OnceLock::new();
+    enabled() && !*OFF.get_or_init(|| std::env::var("VICTORY_UMEM_POOL").is_ok_and(|v| v.trim() == "0"))
 }
 
 fn page_pool() -> Option<&'static PagePool> {

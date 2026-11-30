@@ -261,6 +261,10 @@ containers; both forks refuse `Deserialize*PipelineStateX` alike (29 calls a run
 pipelines lazily, so its log not showing compute translations there proves nothing yet. Next: find who writes
 `[obj+0xC78][i]` (the object `0x141ADCC20` returns) and which HLE call precedes it.
 
+**Run 4 (2026-11-30 20:42, `-Extra 'VICTORY_UMEM_POOL=0'`, a diagnostic switch added for it):** the title's physical
+pages on sections (no umem pool), the same crash at the same address: umem's pool emulation on Windows is not the
+cause. Left native-specific: umem's commits of title GPU memory (`commit_range`), and everything else in the HLE.
+
 Measurements M1 must produce for D1:
 - remaps per second, and per remap whether its pages were reached in the last N frames by: a shader by address,
   a buffer view / root view, a texture fill, a copy or indirect read (counters at `descjob.rs`, `fill.rs`,
