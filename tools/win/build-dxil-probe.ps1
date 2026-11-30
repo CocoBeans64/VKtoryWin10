@@ -24,7 +24,12 @@ git -C $src submodule update --init --recursive
 if ($LASTEXITCODE -ne 0) { throw 'dxil-spirv: submodules failed' }
 
 $cmake = (Get-Command cmake -ErrorAction SilentlyContinue).Source
-if (-not $cmake) { throw 'cmake is not on PATH (CMake 3.20+, or the "C++ CMake tools" component of Visual Studio)' }
+if (-not $cmake) {
+    # Visual Studio's "C++ CMake tools" component is not put on PATH.
+    $vsCmake = Join-Path (Get-VsInstall) 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
+    if (Test-Path $vsCmake) { $cmake = $vsCmake }
+}
+if (-not $cmake) { throw 'no cmake on PATH nor in Visual Studio (CMake 3.20+, or the "C++ CMake tools" component)' }
 Invoke-Heavy dxil-spirv {
     & $cmake -S $src -B $build -G 'Visual Studio 17 2022' -A x64
     if ($LASTEXITCODE -ne 0) { throw 'dxil-spirv: cmake configure failed' }
@@ -40,6 +45,8 @@ $vcvars = Join-Path (Get-VsInstall) 'VC\Auxiliary\Build\vcvars64.bat'
 $probe = Join-Path $script:VktoryRoot 'greenfield\vkback\tools\probe.cpp'
 $exe = Join-Path $outDir 'dxil-probe.exe'
 $obj = Join-Path $build 'probe.obj'
+# vcvars64.bat looks for vswhere on PATH.
+$env:Path = (Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer') + ';' + $env:Path
 $cl = "cl /nologo /O2 /EHsc /std:c++17 /I`"$src`" `"$probe`" /Fo`"$obj`" /Fe`"$exe`" /link `"$($lib.FullName)`""
 cmd /c "`"$vcvars`" >nul && $cl"
 if ($LASTEXITCODE -ne 0) { throw 'dxil-probe: cl failed' }

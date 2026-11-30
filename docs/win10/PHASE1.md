@@ -59,7 +59,10 @@ Sizes: S < 2 days, M < 1 week, L > 1 week of focused work.
 - `tools/win/build.ps1` (+ `vktory-win.conf`) builds everything into one folder.
 - **Done when:** it builds; `cargo test` of vkback lib, umem (non-GPU), frame, victory-shader, victory-formats pass.
 
-**Status (2026-11-30): done except dxil-probe.**
+**Status (2026-11-30): done.** dxil-probe too: `tools/win/build-dxil-probe.ps1` clones dxil-spirv at the pinned
+commit (b540c8a), builds it with Visual Studio's CMake and MSVC, and installs `dxil-probe.exe` +
+`dxil-spirv-c-shared.dll` in `$VKTORY_DATA\vkback`. Smoke test: a cs_6_6 shader with heap-indexed UAV, texture and
+sampler and a wave op (Vulkan SDK dxc) converts with `"status":"ok"` and `spirv-val` passes.
 - Built natively on Windows (no cargo-xwin): `victory.exe` (profile diag, `diagnostics`), `vkback_unix.dll`,
   `vk-store.exe`, `translate-dir.exe`, `rect-gs.exe`, all by `tools/win/build.ps1` into `VKTORY_BIN`
   (config `vktory-win.ps1`, template `tools/win/vktory-win.example.ps1`).
@@ -80,8 +83,7 @@ Sizes: S < 2 days, M < 1 week, L > 1 week of focused work.
 - Tests on Windows: umem 15, frame 10, vkback 132 (2 ignored), victory-core 13, victory-formats 49, xtask 6 pass;
   victory-shader 296 pass, 43 fail, all of them on-card D3D12 tests that need SM 6.6 (the test executables do not
   load the Agility SDK; known on this PC, not a regression). Asset policy: ok.
-- **Left:** `tools/win/build-dxil-probe.ps1` is written but not run: it needs CMake (not installed) and a clone
-  of dxil-spirv. `probe.cpp` builds with MSVC now (`_exit` from `<process.h>`).
+- `probe.cpp` builds with MSVC (`_exit` from `<process.h>`).
 
 ### WP2. The bridge in process (S)
 - `crates/victory-hle/src/modules/umem.rs` `load()` and `crates/victory-gpu/src/vklive.rs` `load()` get a Windows
