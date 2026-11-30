@@ -272,6 +272,18 @@ sections): **the same crash, same address**. umem's Windows backend is ruled out
 VKtory's HLE and renderer answer the title (identical code under Wine), or this title build with VKtory; nothing
 points at the native port so far.
 
+**Belobug comparison (2026-11-30):** the HLE modules that log are the same in both forks up to the crash point,
+the title prints nothing of its own there, and both forks get as many `Deserialize*PipelineStateX` calls (Belobug
+up to 16,384 on 0x1c8 over a run). The table at `[obj+0xC78]` is filled in one loop (`0x14247C5AC`..`0x14247C848`,
+records of 0x18 bytes, count at `+0xCFA`): `entry[i] = 0x141D65750(...)`, given shaders taken from the per-stage
+tables at `+0xC38`..`+0xC58` and `+0xC88` by bytes of the record. `0x141D65750` builds a program object: a cache
+lookup by the shaders' hash (`0x1475D5998` / `0x1475D59A0`), else a new object (`0x141F765A0`) filled with the
+shaders. So `lod_lights`'s entry `0x2A84B4A0` is a program the builder returned null for, or that was never
+built; likely one of its shaders is missing. Next, cheapest first: (1) run this title build under VKtory on Linux
+(dual boot) to see whether the crash is native-specific at all; (2) a debugger with a breakpoint on that store
+(`0x14247C833`) to see which record yields null and which shader table entry is empty; (3) report upstream with
+these technical identifiers.
+
 Measurements M1 must produce for D1:
 - remaps per second, and per remap whether its pages were reached in the last N frames by: a shader by address,
   a buffer view / root view, a texture fill, a copy or indirect read (counters at `descjob.rs`, `fill.rs`,
