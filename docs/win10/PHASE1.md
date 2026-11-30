@@ -227,6 +227,20 @@ Scripts `tools/win/play.ps1` (store warm-up, then the title, run folder with `lo
 On the user's go: menus, boat scene, prison cell, 10 minutes each. Measure with the flight recorder and `VKB_LAT`
 (port `greenfield/tools/frec/frames.py` runs as is under Windows Python).
 
+**Run 1 (2026-11-30 20:26, `play.ps1 -RunSecs 120`, run folder `G:\vktory-data\runs\20261130-202625`):**
+- Natively, end to end for the first time: umem's device and page pool up (imported RAM; 7.2 GB pool, 2.3 GB
+  "VRAM" and 2.3 GB GTT blocks taken, spills 0, errors 0), vkback's renderer up on the RX 6800 XT in process,
+  the title's HWND handed over, **title frames presented into the game window** (3840x2160 shrunk to the 2498x1417
+  window), 24 draws a frame at the loading stage, shaders translated during the run (empty store), DirectStorage
+  files opened.
+- ~23 s after start (game state "Game Init", right after `XUserAddAsync` for the offline local user) the title
+  read a null pointer (`victory-image-b99f876b…+0xb5a5f8`, read at 0x68); its crash reporter wrote
+  `T:\victory-…crash.log` and its upload was blocked (no network). vkback was healthy (its last refusal is the
+  gate closing for the ending process).
+- Not known yet: whether the crash repeats at the same place, and whether it is native-specific. The title build
+  (`b99f876b…`) is unknown to VKtory's table; the Belobug fork reached the world on this PC with the same build
+  under D3D12, with the system language French as here.
+
 Measurements M1 must produce for D1:
 - remaps per second, and per remap whether its pages were reached in the last N frames by: a shader by address,
   a buffer view / root view, a texture fill, a copy or indirect read (counters at `descjob.rs`, `fill.rs`,
