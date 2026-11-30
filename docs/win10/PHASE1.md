@@ -241,6 +241,16 @@ On the user's go: menus, boat scene, prison cell, 10 minutes each. Measure with 
   (`b99f876b…`) is unknown to VKtory's table; the Belobug fork reached the world on this PC with the same build
   under D3D12, with the system language French as here.
 
+**Runs 2 and 3 (2026-11-30 20:29, 20:30):** the same crash, same address, every time: deterministic. Run 3 with a
+fresh title data dir (`play.ps1` now sets `VICTORY_DATA_DIR` under `VKTORY_DATA`): same crash, so other forks'
+profile and saves are not the cause. The faulting function (`0x140B5A5D0`, reached from two different callers) takes
+a struct whose first pointer is null and reads `[ptr+0x68]` (a lookup helper: it loads a hash seed
+`0x651E95C4D06FBFB1` next). Ruled out so far: the system language (Belobug ran French too), deserialized pipelines
+(both forks refuse them alike), umem's pool window (not used yet at that point: `window pages 0`; no umem errors).
+Belobug opens the same files in the same order up to `XUserAddAsync` and then translates compute pipelines; VKtory
+crashes there. Next: follow the callers (`+0x5bb7cce`, `+0x1dc5cb4`) back to where that pointer is set and which
+HLE answer feeds it.
+
 Measurements M1 must produce for D1:
 - remaps per second, and per remap whether its pages were reached in the last N frames by: a shader by address,
   a buffer view / root view, a texture fill, a copy or indirect read (counters at `descjob.rs`, `fill.rs`,
