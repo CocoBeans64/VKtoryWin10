@@ -81,10 +81,12 @@ fn mine() -> MutexGuard<'static, BTreeMap<usize, Mine>> {
 }
 
 /// Whether title GPU memory is umem's: always under Wine (vkback renders from it; `VICTORY_UMEM=1`
-/// was set by every run and removed, cleanup 2026-11-29).
+/// was set by every run and removed, cleanup 2026-11-29); natively on Windows when the renderer
+/// library is there (docs/win10/PHASE1.md WP3b: title GPU memory is then reserved as placeholders umem
+/// maps into, xmem.rs).
 pub(crate) fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(super::xmem::on_wine)
+    *ON.get_or_init(|| super::xmem::on_wine() || victory_gpu::unixgate::native_library_present())
 }
 
 
@@ -248,6 +250,12 @@ fn summary() {
 /// Blocks and bytes umem holds now (xmem's `umem_backs_gpu_allocations` test; removed with the summaries in
 /// f24af8d79 while the test still called it, so victory-hle's tests did not build).
 #[cfg(test)]
+/// Pool pages shown through umem so far (tests: the pool path was the one taken).
+#[cfg(test)]
+pub(crate) fn pool_shown() -> u64 {
+    POOL_SHOWN.load(Ordering::Relaxed)
+}
+
 pub(crate) fn totals() -> (u64, u64) {
     (BLOCKS.iter().map(|b| b.load(Ordering::Relaxed)).sum(), BYTES.iter().map(|b| b.load(Ordering::Relaxed)).sum())
 }
@@ -437,9 +445,12 @@ fn create_pool(c: &Client) -> Option<PagePool> {
 /// Address space of ours for the pool's window, above the title's 40 bits where the host allows.
 fn reserve_window(len: usize) -> Option<usize> {
     use windows_sys::Win32::System::Memory::{
-        MEM_ADDRESS_REQUIREMENTS, MEM_EXTENDED_PARAMETER, MEM_RESERVE, MemExtendedParameterAddressRequirements,
-        PAGE_NOACCESS, VirtualAlloc, VirtualAlloc2,
+        MEM_ADDRESS_REQUIREMENTS, MEM_EXTENDED_PARAMETER, MEM_RESERVE, MEM_RESERVE_PLACEHOLDER, MemExtendedParameterAddressRequirements,
+        PAGE_NOACCESS, VirtualAlloc2,
     };
+    // Natively umem maps pool pages into the window as views, which go only into placeholders
+    // (umem os_windows.rs); under Wine umem's mmap covers a plain reservation.
+    let kind = if super::xmem::on_wine() { MEM_RESERVE } else { MEM_RESERVE | MEM_RESERVE_PLACEHOLDER };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     let mut requirements = MEM_ADDRESS_REQUIREMENTS {
         LowestStartingAddress: (1usize << 41) as *mut c_void,
@@ -451,12 +462,12 @@ fn reserve_window(len: usize) -> Option<usize> {
     parameter.Anonymous2.Pointer = (&raw mut requirements).cast();
     // SAFETY: a plain reservation; the parameter outlives the call.
     let mut at =
-        unsafe { VirtualAlloc2(GetCurrentProcess(), std::ptr::null(), len, MEM_RESERVE, PAGE_NOACCESS, &mut parameter, 1) }
+        unsafe { VirtualAlloc2(GetCurrentProcess(), std::ptr::null(), len, kind, PAGE_NOACCESS, &mut parameter, 1) }
             as usize;
     if at == 0 {
         tracing::info!(error = %std::io::Error::last_os_error(), "umem: the pool's window not above 2^41, anywhere then");
         // SAFETY: as above.
-        at = unsafe { VirtualAlloc(std::ptr::null(), len, MEM_RESERVE, PAGE_NOACCESS) } as usize;
+        at = unsafe { VirtualAlloc2(GetCurrentProcess(), std::ptr::null(), len, kind, PAGE_NOACCESS, std::ptr::null_mut(), 0) } as usize;
     }
     if at == 0 {
         tracing::warn!(error = %std::io::Error::last_os_error(), "umem: no address space for the page pool's window");

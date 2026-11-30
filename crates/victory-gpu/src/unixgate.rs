@@ -108,12 +108,24 @@ pub fn load(wine_default: &str) -> Result<Library, String> {
         // SAFETY: as `load_wine` says.
         return unsafe { load_wine(&so) }.map_err(|e| format!("{so}: {e}"));
     }
-    let dll = match std::env::var_os("VICTORY_UMEM_SO") {
-        Some(p) => std::path::PathBuf::from(p),
-        None => std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("vkback_unix.dll"),
-    };
+    let dll = native_library().ok_or("no path for vkback_unix.dll")?;
     // SAFETY: as `load_native` says.
     unsafe { load_native(&dll) }.map_err(|e| format!("{}: {e}", dll.display()))
+}
+
+/// Natively: where the renderer library is (`VICTORY_UMEM_SO`, else `vkback_unix.dll` next to this
+/// executable).
+pub fn native_library() -> Option<std::path::PathBuf> {
+    match std::env::var_os("VICTORY_UMEM_SO") {
+        Some(p) => Some(std::path::PathBuf::from(p)),
+        None => std::env::current_exe().ok().map(|e| e.with_file_name("vkback_unix.dll")),
+    }
+}
+
+/// Natively: the renderer library is there to load (umem and vkback then run in process; the HLE
+/// places title GPU memory for umem, victory-hle umem.rs `enabled`).
+pub fn native_library_present() -> bool {
+    !under_wine() && native_library().is_some_and(|p| p.is_file())
 }
 
 /// # Safety

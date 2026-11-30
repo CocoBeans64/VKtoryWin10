@@ -159,23 +159,42 @@ pub extern "system" fn XMemVirtualAlloc(
         kind |= MEM_COMMIT;
         protect = PAGE_READWRITE;
     }
-    // SAFETY: the title's own arguments, cleaned of console bits; the
-    // parameter points at `requirements`, which outlives the call.
-    let at = unsafe {
-        VirtualAlloc2(
-            GetCurrentProcess(),
-            base,
-            size,
-            kind,
-            protect,
-            if constrained {
-                &mut parameter
-            } else {
-                std::ptr::null_mut()
-            },
-            constrained.into(),
-        )
+    // Natively (docs/win10/PHASE1.md WP3b): umem maps title GPU memory as views, which go only into
+    // placeholders, never over a private commit as its mmap does under Wine. So a range umem is to back
+    // is reserved as a placeholder ([`native_umem_range`] afterwards), and a later commit of the title's
+    // inside a range umem backs whole is committed already (a view of umem's): only its protection is set.
+    let native_umem = !on_wine() && super::umem::enabled() && constrained && !placeholder && kind & MEM_COMMIT != 0;
+    let inside_umem = !on_wine() && !base.is_null() && kind & MEM_COMMIT != 0 && in_committed_whole(base as usize, size);
+    let (call_kind, call_protect) = if native_umem {
+        ((kind & !(MEM_COMMIT | MEM_WRITE_WATCH)) | MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS)
+    } else {
+        (kind, protect)
     };
+    let at = if inside_umem {
+        let mut old = 0;
+        // SAFETY: a range of a view umem mapped for the title, protected as the title asks.
+        let ok = protect == PAGE_READWRITE || unsafe { VirtualProtect(base, size, protect, &mut old) } != 0;
+        if ok { base } else { std::ptr::null_mut() }
+    } else {
+        // SAFETY: the title's own arguments, cleaned of console bits; the
+        // parameter points at `requirements`, which outlives the call.
+        unsafe {
+            VirtualAlloc2(
+                GetCurrentProcess(),
+                base,
+                size,
+                call_kind,
+                call_protect,
+                if constrained {
+                    &mut parameter
+                } else {
+                    std::ptr::null_mut()
+                },
+                constrained.into(),
+            )
+        }
+    };
+    let at = if native_umem && !at.is_null() { native_umem_range(at, size, asked, protect) } else { at };
     if let Some(class) = given {
         super::memoutside::base_given(if at.is_null() { 4 } else { class }, size, kind & MEM_COMMIT != 0);
     }
@@ -203,8 +222,8 @@ pub extern "system" fn XMemVirtualAlloc(
         );
     }
     // `VICTORY_UMEM=1`: a buffer object of GPU memory under what Wine committed (every
-    // reservation is committed whole then, `commit_whole`).
-    if !at.is_null() && !placeholder && constrained && kind & MEM_COMMIT != 0 {
+    // reservation is committed whole then, `commit_whole`). Natively done above ([`native_umem_range`]).
+    if !at.is_null() && !placeholder && constrained && kind & MEM_COMMIT != 0 && !native_umem {
         super::umem::commit_range(asked, protect, false, at as usize, size);
     }
     if whole && !at.is_null() {
@@ -250,7 +269,9 @@ pub extern "system" fn XMemVirtualAlloc(
 /// read-write still change it (and split the host mapping: such memory is
 /// not put in place).
 fn commit_whole() -> bool {
-    static ON: LazyLock<bool> = LazyLock::new(|| on_wine() && (super::umem::enabled() || std::env::var("VICTORY_INPLACE_COMMIT").is_ok_and(|v| v.trim() == "1")));
+    // Natively whenever umem is on (docs/win10/PHASE1.md WP3b): a reservation is a placeholder umem backs
+    // whole ([`native_umem_range`]); `VICTORY_INPLACE_COMMIT` stays a Wine switch.
+    static ON: LazyLock<bool> = LazyLock::new(|| super::umem::enabled() || (on_wine() && std::env::var("VICTORY_INPLACE_COMMIT").is_ok_and(|v| v.trim() == "1")));
     *ON
 }
 
@@ -258,6 +279,33 @@ fn commit_whole() -> bool {
 fn committed_whole() -> MutexGuard<'static, BTreeMap<usize, usize>> {
     static WHOLE: Mutex<BTreeMap<usize, usize>> = Mutex::new(BTreeMap::new());
     WHOLE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether `[at, at + len)` lies in one reservation of [`committed_whole`].
+fn in_committed_whole(at: usize, len: usize) -> bool {
+    committed_whole().range(..=at).next_back().is_some_and(|(&b, &n)| at + len <= b + n)
+}
+
+/// Natively: `[at, at + size)` was just reserved as a placeholder for umem ([`XMemVirtualAlloc`]).
+/// umem backs it (a view of its memory, `commit_range`), or, when it does not take it (CPU-only
+/// attributes, too small, over its limits), it becomes the plain private commit the title asked for.
+/// Returns `at`, or null when neither worked (the placeholder is released then).
+fn native_umem_range(at: *mut c_void, size: usize, asked: u32, protect: u32) -> *mut c_void {
+    if super::umem::commit_range(asked, protect, false, at as usize, size) {
+        committed_whole().insert(at as usize, size);
+        return at;
+    }
+    // SAFETY: the placeholder just reserved becomes a commit of the title's.
+    let c = unsafe {
+        VirtualAlloc2(GetCurrentProcess(), at, size, MEM_RESERVE | MEM_COMMIT | MEM_REPLACE_PLACEHOLDER, protect, std::ptr::null_mut(), 0)
+    };
+    if c.is_null() {
+        let error = std::io::Error::last_os_error();
+        // SAFETY: the placeholder of ours, given back.
+        unsafe { VirtualFree(at, 0, MEM_RELEASE) };
+        commit_refused(size, "virtual memory", error);
+    }
+    c
 }
 
 /// What the title asks its memory to be (the console's protection, with the
@@ -2250,6 +2298,18 @@ fn show_pool(base: usize, len: usize, offset: u64) -> bool {
         victory_gpu::title_gpu_only_mapped(base, len, true);
         return true;
     }
+    if !on_wine() {
+        // Natively (docs/win10/PHASE1.md WP3b) umem maps its view into the placeholder itself
+        // (umem os_windows.rs): no private commit first, no protection change after. A fault in the
+        // gap waits for the change like under Wine (`title_memory_remapping` around the caller).
+        super::viewspace::shown(base, len, offset);
+        if !super::umem::pool_show(offset, len, base) {
+            tracing::warn!(address = format_args!("{base:#x}"), len, "pool pages not shown");
+            return false;
+        }
+        victory_gpu::title_umem_mapped(base, len, true);
+        return true;
+    }
     // SAFETY: splits the placeholder around the range (failing harmlessly
     // when the range is the whole placeholder), then replaces it; both act
     // only on placeholders.
@@ -2305,6 +2365,10 @@ fn hide(at: usize, len: usize, pool: bool) -> bool {
         victory_gpu::title_umem_mapped(at, len, false);
         super::viewspace::hidden(at, len);
         super::umem::pool_hide(at, len);
+        if !on_wine() {
+            // Natively umem's unview leaves the placeholder ([`show_pool`]): nothing of ours to free.
+            return true;
+        }
         // SAFETY: a commit of ours over a placeholder; it becomes one again.
         return unsafe { VirtualFree(at as *mut c_void, len, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER) } != 0;
     }
@@ -2580,7 +2644,14 @@ extern "system" fn title_virtual_free(address: *mut c_void, size: usize, kind: u
         if let Some((base, bytes)) = found {
             if kind & MEM_RELEASE != 0 {
                 whole.remove(&base);
+                drop(whole);
                 super::umem::free_range(base, 0, true);
+                if !on_wine() {
+                    // umem's unmapping leaves one placeholder per view it had; the release below takes
+                    // one allocation, so they become one again (fails harmlessly when already one).
+                    // SAFETY: placeholders of ours over the title's reservation, which it gives up.
+                    unsafe { VirtualFree(base as *mut c_void, bytes, MEM_RELEASE | MEM_COALESCE_PLACEHOLDERS) };
+                }
             } else {
                 let end = if size == 0 { base + bytes } else { at.saturating_add(size).min(base + bytes) };
                 drop(whole);
@@ -2698,9 +2769,12 @@ mod tests {
         unsafe {
             std::env::set_var("VICTORY_UMEM_SO", so);
         }
-        if !on_wine() {
+        // Under Wine with the .so; natively with vkback_unix.dll (docs/win10/PHASE1.md WP3b).
+        if !crate::modules::umem::enabled() {
+            eprintln!("umem_backs_gpu_allocations: skipped, umem is not on (no library at UMEM_TEST_SO)");
             return;
         }
+        eprintln!("umem_backs_gpu_allocations: umem on ({})", if on_wine() { "Wine" } else { "native" });
         let mut taken = Vec::new();
         for (attr, backed) in [(0x2004u32, true), (0x2404, true), (0x801, true), (0x4, false)] {
             let p = XMemVirtualAlloc(std::ptr::null_mut(), 2 * MIB, MEM_RESERVE, GRAPHICS, attr);
@@ -2720,6 +2794,14 @@ mod tests {
             assert_eq!(title_virtual_free(*p, 0, MEM_RELEASE), 1);
         }
         assert_eq!(crate::modules::umem::totals().0, 0);
+        // Natively the released reservations are free address space again (their placeholders
+        // were joined before the release).
+        for (p, _, _) in &taken {
+            let mut m: windows_sys::Win32::System::Memory::MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+            unsafe { windows_sys::Win32::System::Memory::VirtualQuery(*p, &mut m, size_of_val(&m)) };
+            assert_eq!(m.State, windows_sys::Win32::System::Memory::MEM_FREE, "{p:p} not released whole");
+            assert!(m.RegionSize >= 2 * MIB, "{p:p}: only {} bytes free", m.RegionSize);
+        }
     }
 
     /// An aligned block costs the host heap its size and the alignment
@@ -3208,6 +3290,11 @@ mod tests {
             assert_eq!(XMemMapPhysicalPages(a, 4, std::ptr::null()), a);
         }
         assert_eq!(XMemFreePhysicalPages(4, pages.as_ptr()), 1);
+        // With umem on (Wine, or natively with VICTORY_UMEM_SO), the pages were umem's pool pages:
+        // the re-points went through umem (natively: views unmapped and mapped again around the page).
+        if crate::modules::umem::pool_enabled() {
+            assert!(crate::modules::umem::pool_shown() > 0, "umem on, yet no pool page was shown through it");
+        }
     }
 
     /// Many pages in one call: mapped, moved over each other's addresses,

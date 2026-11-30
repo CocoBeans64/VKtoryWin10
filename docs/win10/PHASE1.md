@@ -161,7 +161,30 @@ Same `umem::Memory` API, a Windows backend:
 - Tests on Windows: umem lib 17, `tests/gpu.rs` 12/12, `tests/sparse_mode.rs` 14/14 (1 ignored by design: the
   ordering tests run on the shared queue with semaphores); the in-process DLL test runs `OP_INIT`, `OP_COMMIT`,
   `OP_LOCATE` (WP2's done-when).
-- **WP3b, the HLE side (`crates/victory-hle/src/modules/xmem.rs`, `umem.rs`):**
+**WP3b status (2026-11-30): done.**
+- `umem::enabled()` (victory-hle) is on natively when `vkback_unix.dll` is there (`unixgate::native_library_present`:
+  `VICTORY_UMEM_SO` or next to `victory.exe`); no new switch.
+- `XMemVirtualAlloc`: natively a range umem is to back is reserved as a placeholder; `native_umem_range` lets umem
+  map it (`commit_range`), or makes it the plain private commit the title asked for when umem does not take it
+  (CPU-only attributes, too small, over its limits). `commit_whole` is on natively too, so a later commit of the
+  title's inside such a range only sets its protection (no OS commit over a view), and a decommit zeroes as under
+  Wine. `title_virtual_free`: before releasing a range umem backed, its placeholders (one per view umem had) are
+  joined, so the release frees the whole reservation.
+- `show_pool` / `hide`: natively no private commit, no `VirtualProtect`; umem maps into and unmaps back to the
+  placeholder.
+- The pool window is reserved as a placeholder natively.
+- The fault handler needed nothing new: xmem's re-points run inside `title_memory_remapping`, and a fault in the gap
+  (natively, the moment umem's emulation has a view's rest unmapped) waits for the change and runs again
+  (`watch.rs` `came_back`), as under Wine.
+- Tests, natively: `umem_backs_gpu_allocations` (now runs natively with `UMEM_TEST_SO=<dll>`): three GPU
+  allocations backed by umem, the CPU-only one a private commit, writes read back, releases leave free address space.
+  `a_title_thread_goes_on_using_the_rest_of_a_view` with `VICTORY_UMEM_SO=<dll>`: 200 rounds of re-pointing pages
+  of a view while a thread keeps using its first page, through umem's pool (asserted), no fault, no stale value.
+  The whole victory-hle suite: 167 pass without umem; with umem on for every test, 164 pass and 3 fail, all three
+  assuming umem off (two check Windows write watching, which umem's memory has not and nothing reads: ROADMAP "Slim
+  victory-gpu"; one checks the page order of section-backed pages), the same under Wine with umem.
+
+- **WP3b, the HLE side (`crates/victory-hle/src/modules/xmem.rs`, `umem.rs`) — what was planned:**
   - `show_pool` / `hide`: under Wine the placeholder becomes a private `PAGE_NOACCESS` commit that umem's mmap
     covers, then `VirtualProtect`; natively umem maps its view into the placeholder itself, so both steps go
     (and `hide` must not split an exact placeholder and call it a failure).
